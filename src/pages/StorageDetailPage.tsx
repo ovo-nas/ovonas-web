@@ -28,10 +28,13 @@ import {
   PendingPanel,
   TableSkeleton,
 } from "../components/PageState";
+import { useReauth } from "../components/ReauthProvider";
 import {
-  reauthDigest,
-  useReauth,
-} from "../components/ReauthProvider";
+  operationDigest,
+  poolActionPlan,
+  poolDeletePlan,
+  poolDestroyPlan,
+} from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
 import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes, formatDateTime, formatPercent } from "../lib/format";
@@ -213,21 +216,20 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
     setBusy(action);
     setNotice(null);
     try {
+      const op = ACTION_OPS[action];
+      const plan = poolActionPlan(op, pool.id);
+      const operationDigestValue = await operationDigest(op, pool.id, plan);
       const authorized = await requestReauth({
-        op: ACTION_OPS[action],
-        target: pool.fs_uuid,
+        op,
+        target: pool.id,
         actionLabel: `${label}存储池「${pool.name}」`,
         summary: (
           <>
             {pool.filesystem} · {pool.mount_path} · 成员 {pool.members.length} 台
           </>
         ),
-        digest: {
-          action,
-          pool_id: pool.id,
-          fs_uuid: pool.fs_uuid,
-          mount_path: pool.mount_path,
-        },
+        digest: plan,
+        operationDigest: operationDigestValue,
       });
       if (!authorized) return;
 
@@ -289,24 +291,18 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
     setDestroyError(null);
     setNotice(null);
     try {
-      const detail = {
-        action: "destroy",
-        pool_id: pool.id,
-        fs_uuid: pool.fs_uuid,
-        mount_path: pool.mount_path,
-        members: pool.members.map(memberId),
-      };
-      const digest = await reauthDigest("storage.pool.destroy", pool.fs_uuid, detail);
+      const plan = poolDestroyPlan(pool.id, pool.name);
+      const digest = await operationDigest("storage.pool.destroy", pool.id, plan);
       const authorized = await requestReauth({
         op: "storage.pool.destroy",
-        target: pool.fs_uuid,
+        target: pool.id,
         actionLabel: `销毁存储池「${pool.name}」`,
         summary: (
           <>
             {pool.filesystem} · {pool.mount_path} · {pool.members.length} 台成员
           </>
         ),
-        digest: detail,
+        digest: plan,
         operationDigest: digest,
       });
       if (!authorized) return;
@@ -352,7 +348,25 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
     setRecordBusy(true);
     setNotice(null);
     try {
-      await deleteStoragePoolRecord(pool.id);
+      const plan = poolDeletePlan(pool.id);
+      const digest = await operationDigest("storage.pool.delete", pool.id, plan);
+      const authorized = await requestReauth({
+        op: "storage.pool.delete",
+        target: pool.id,
+        actionLabel: `删除存储池「${pool.name}」的管理记录`,
+        summary: <>仅删除管理记录；不卸载、不格式化、不删除任何文件。</>,
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) {
+        setRecordOpen(false);
+        return;
+      }
+
+      await deleteStoragePoolRecord(pool.id, {
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
       setRecordOpen(false);
       setDeleted(true);
       void poolsQuery.refetch();

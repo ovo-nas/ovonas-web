@@ -551,8 +551,11 @@ export function destroyStoragePool(
 }
 
 /** 删除 ovoNAS 的管理记录；不格式化、不卸载、不动数据。 */
-export function deleteStoragePoolRecord(id: string): Promise<void> {
-  return request<void>(ENDPOINTS.storagePool(id), { method: "DELETE" });
+export function deleteStoragePoolRecord(
+  id: string,
+  payload?: { ticket?: string; operation_digest?: string },
+): Promise<void> {
+  return request<void>(ENDPOINTS.storagePool(id), { method: "DELETE", body: payload });
 }
 
 /** 擦除设备签名或整盘清零，走 Task Manager。 */

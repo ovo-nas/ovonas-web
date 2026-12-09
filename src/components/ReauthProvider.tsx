@@ -9,6 +9,7 @@ import {
   type StoredTicket,
 } from "../api/client";
 import type { ReauthOperation, ReauthResponse } from "../api/endpoints";
+import { operationDigest } from "../lib/digest";
 import { formatTime } from "../lib/format";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -55,40 +56,14 @@ interface DialogError {
   detail?: string;
 }
 
-function fnv1a(text: string, seed: number): string {
-  let hash = seed >>> 0;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-}
-
-/** SHA-256；非安全上下文（极少数开发场景）回退到确定性 FNV 拼接。 */
-async function hashText(text: string): Promise<string> {
-  try {
-    const bytes = new TextEncoder().encode(text);
-    const buffer = await crypto.subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(buffer))
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("");
-  } catch {
-    let digest = "";
-    for (let index = 0; index < 8; index += 1) {
-      digest += fnv1a(text, 0x811c9dc5 + index * 0x9e3779b9);
-    }
-    return digest;
-  }
-}
-
 /**
  * 计算重新认证摘要。
  *
  * 重新认证弹窗与调用方必须用同一个函数，否则 ticket 绑定的摘要与业务请求
  * 回传的 `operation_digest` 不一致（后端会拒绝）。
  */
-export function reauthDigest(op: string, target: string, detail: unknown): Promise<string> {
-  return hashText(JSON.stringify({ op, target, detail }));
+export function reauthDigest(op: string, target: string, plan: unknown): Promise<string> {
+  return operationDigest(op, target, plan);
 }
 
 /**

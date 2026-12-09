@@ -25,7 +25,8 @@ import {
   PendingPanel,
   TableSkeleton,
 } from "../components/PageState";
-import { reauthDigest, useReauth } from "../components/ReauthProvider";
+import { useReauth } from "../components/ReauthProvider";
+import { operationDigest, wipePlan } from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
 import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes } from "../lib/format";
@@ -168,14 +169,8 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
     setWipeBusy(true);
     setWipeError(null);
     try {
-      const detail = {
-        level,
-        stable_id: stableId,
-        path: device.path ?? null,
-        size_bytes: device.size_bytes ?? null,
-        serial: device.serial ?? null,
-      };
-      const digest = await reauthDigest("storage.disk.wipe", stableId, detail);
+      const plan = wipePlan(stableId, level);
+      const digest = await operationDigest("storage.disk.wipe", stableId, plan);
       const authorized = await requestReauth({
         op: "storage.disk.wipe",
         target: stableId,
@@ -186,7 +181,7 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
             {level === "full_zero" ? "整盘写零" : "仅擦除签名"}
           </>
         ),
-        digest: detail,
+        digest: plan,
         operationDigest: digest,
       });
       if (!authorized) return;
