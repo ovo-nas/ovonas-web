@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 
 import { ApiError, login } from "../api/client";
 import type { SessionUser } from "../api/types";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 interface LoginProps {
   onSuccess: (user: SessionUser) => void;
@@ -51,6 +52,10 @@ export function Login({ onSuccess, notice }: LoginProps) {
 
   return (
     <div className="auth">
+      <div className="auth__theme">
+        <ThemeToggle />
+      </div>
+
       <form className="auth__card" onSubmit={handleSubmit}>
         <div className="auth__brand">
           <span className="rail__logo" aria-hidden="true">

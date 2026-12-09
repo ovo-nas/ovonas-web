@@ -4,6 +4,7 @@ import type { SessionUser } from "../api/types";
 import { roleLabel } from "../lib/format";
 import { NAV_ITEMS, PAGE_TITLES, SETTINGS_ITEM, type PageKey } from "../routes";
 import { Icon } from "./Icon";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface LayoutProps {
   page: PageKey;
@@ -59,6 +60,7 @@ export function Layout({ page, user, onLogout, loggingOut = false, children }: L
           <h1 className="topbar__title">{PAGE_TITLES[page]}</h1>
 
           <div className="topbar__right">
+            <ThemeToggle />
             <span className="user-chip" title={`${user.username}（${roleLabel(user.role)}）`}>
               <span className="user-chip__avatar" aria-hidden="true">
                 {initial}
