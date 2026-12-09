@@ -279,36 +279,52 @@ export interface AppInstallRequest {
  * 用户与用户组（§3）
  * ------------------------------------------------------------------ */
 
+/** 与 `GET /api/v1/users` 的 `ManagedUserView` 对齐（不含 password_hash）。 */
 export interface NasUser {
   id: number;
   username: string;
+  display_name?: string | null;
   role: Role | string;
   host_uid?: number | null;
-  groups?: string[] | null;
-  status?: "active" | "disabled" | string | null;
-  created_at?: string | null;
-  last_login_at?: string | null;
+  host_gid?: number | null;
+  disabled: boolean;
+  created_at: string;
+  updated_at: string;
+  /** 仅单用户详情返回：删除所需的票据参数。 */
+  deletion_hint?: {
+    op: string;
+    target: string;
+    operation_digest: string;
+  } | null;
 }
 
+export interface NasGroupMember {
+  id: number;
+  username: string;
+  display_name?: string | null;
+}
+
+/** 与 `GET /api/v1/groups` 的 `GroupView` 对齐。 */
 export interface NasGroup {
   id: number;
   name: string;
-  gid?: number | null;
-  description?: string | null;
-  members?: string[] | null;
-  member_count?: number | null;
+  gid: number;
+  created_at: string;
+  members: NasGroupMember[];
 }
 
 export interface CreateUserRequest {
   username: string;
-  password: string;
-  role: Role;
+  display_name?: string;
+  role?: Role;
   host_uid?: number;
+  host_gid?: number;
+  password: string;
+  disabled?: boolean;
 }
 
 export interface CreateGroupRequest {
   name: string;
-  description?: string;
   gid?: number;
 }
 
@@ -318,21 +334,30 @@ export interface CreateGroupRequest {
 
 export type DependencyStatus = "ok" | "missing" | "degraded" | "unknown" | "unsupported";
 
+/** 与 `DependencyItemView` 对齐：能力、程序、等级与是否可用。 */
 export interface DependencyItem {
-  id: string;
-  name: string;
-  status: DependencyStatus;
-  category?: string | null;
-  /** 依赖该能力的功能，例如 `storage` / `docker` / `smb`。 */
-  required_for?: string[] | null;
+  capability: string;
+  program: string;
+  /** `required` / `optional` / `recommended` / `conflict`。 */
+  class: string;
+  present: boolean;
   version?: string | null;
-  install_hint?: string | null;
-  message?: string | null;
+  path?: string | null;
+  note?: string | null;
 }
 
 export interface DependenciesResult {
-  checked_at?: string | null;
+  distro?: {
+    id: string;
+    id_like: string[];
+    pretty_name: string;
+  } | null;
   items: DependencyItem[];
+  missing_required?: string[];
+  missing_optional?: string[];
+  install_packages?: string[];
+  install_command?: string | null;
+  checked_at?: string | null;
 }
 
 export interface AuditActor {
@@ -430,17 +455,14 @@ export const ENDPOINTS = {
   storagePoolUnmount: (id: string) => `/storage/pools/${enc(id)}/unmount`,
   storagePoolScrub: (id: string) => `/storage/pools/${enc(id)}/scrub`,
 
-  /* 文件：池 + 逻辑路径作为查询参数，避免把宿主机路径拼进 URL */
-  files: (poolId: string, path: string) => {
-    const params = new URLSearchParams({ pool: poolId, path });
-    return `/files?${params.toString()}`;
-  },
-  fileDelete: (poolId: string, path: string) => {
-    const params = new URLSearchParams({ pool: poolId, path });
-    return `/files?${params.toString()}`;
-  },
-  fileMkdir: "/files/mkdir",
-  fileUpload: "/files/upload",
+  /* 文件：以池为根，逻辑路径作为查询参数，避免把宿主机路径拼进 URL */
+  files: (poolId: string, path: string) =>
+    `/storage/pools/${enc(poolId)}/files?path=${encodeURIComponent(path)}`,
+  fileDelete: (poolId: string, path: string) =>
+    `/storage/pools/${enc(poolId)}/files?path=${encodeURIComponent(path)}`,
+  fileMkdir: (poolId: string) => `/storage/pools/${enc(poolId)}/dirs`,
+  fileUpload: (poolId: string, path: string) =>
+    `/storage/pools/${enc(poolId)}/files?path=${encodeURIComponent(path)}`,
 
   /* 运行时 */
   runtime: "/runtime",

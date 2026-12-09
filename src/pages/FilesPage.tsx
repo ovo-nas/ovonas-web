@@ -117,8 +117,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           tone: "pending",
           title: "后端未实现",
           message: "文件上传接口尚未提供；不会在本地伪造上传结果。",
-          method: "POST",
-          path: ENDPOINTS.fileUpload,
+          method: "PUT",
+          path: ENDPOINTS.fileUpload(poolId, currentPath),
         });
       } else if (error instanceof ApiError) {
         setNotice({
@@ -160,7 +160,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           title: "后端未实现",
           message: "创建目录接口尚未提供。",
           method: "POST",
-          path: ENDPOINTS.fileMkdir,
+          path: ENDPOINTS.fileMkdir(poolId),
         });
         setFolderOpen(false);
       } else if (error instanceof ApiError) {

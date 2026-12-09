@@ -1,6 +1,17 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+const DEPENDENCY_CLASS_LABELS: Record<string, string> = {
+  required: "必需",
+  optional: "可选",
+  recommended: "推荐",
+  conflict: "冲突",
+};
+
+function dependencyClassLabel(value: string): string {
+  return DEPENDENCY_CLASS_LABELS[value] ?? value;
+}
+
 import {
   getDependencies,
   getHealth,
@@ -28,7 +39,7 @@ import {
   formatTime,
   formatUptime,
 } from "../lib/format";
-import { auditTone, dependencyLabel, dependencyTone } from "../lib/status";
+import { auditTone } from "../lib/status";
 
 const LIMITS = [50, 100, 200, 500] as const;
 
@@ -305,38 +316,36 @@ export function SettingsPage() {
                   <th>能力</th>
                   <th>状态</th>
                   <th>版本</th>
-                  <th>影响功能</th>
-                  <th>安装提示</th>
+                  <th>路径</th>
                 </tr>
               </thead>
               <tbody>
                 {(dependenciesQuery.data?.items ?? []).map((item) => (
-                  <tr key={item.id}>
+                  <tr key={`${item.capability}:${item.program}`}>
                     <td>
-                      <div className="cell-main">{item.name}</div>
-                      <div className="cell-sub mono">{item.id}</div>
+                      <div className="cell-main">{item.program}</div>
+                      <div className="cell-sub mono">{item.capability}</div>
                     </td>
                     <td>
-                      <StatusBadge tone={dependencyTone(item.status)}>
-                        {dependencyLabel(item.status)}
+                      <StatusBadge tone={item.present ? "ok" : "error"}>
+                        {item.present ? "可用" : "缺失"}
                       </StatusBadge>
-                      {item.message ? <div className="cell-sub">{item.message}</div> : null}
+                      <div className="cell-sub">{dependencyClassLabel(item.class)}</div>
+                      {item.note ? <div className="cell-sub">{item.note}</div> : null}
                     </td>
                     <td className="mono">{item.version ?? "—"}</td>
-                    <td className="cell-wrap">
-                      {item.required_for && item.required_for.length > 0
-                        ? item.required_for.join(", ")
-                        : "—"}
-                    </td>
-                    <td>
-                      {item.install_hint ? <code className="install-hint">{item.install_hint}</code> : <span className="muted">—</span>}
-                    </td>
+                    <td className="mono cell-wrap">{item.path ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {dependenciesQuery.data?.install_command ? (
+          <p className="card__hint">
+            安装缺失依赖：<code>{dependenciesQuery.data.install_command}</code>
+          </p>
+        ) : null}
       </section>
 
       <section className="card">

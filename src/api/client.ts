@@ -161,6 +161,8 @@ interface RequestOptions {
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
+  /** 额外请求头（例如上传时的 Content-Type）。 */
+  headers?: Record<string, string>;
   /** 跳过 401 广播（登录/会话探测自身使用）。 */
   silentUnauthorized?: boolean;
 }
@@ -193,9 +195,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   let body: BodyInit | undefined;
   if (options.body instanceof FormData) {
     body = options.body;
+  } else if (options.body instanceof Blob) {
+    body = options.body;
   } else if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
     body = JSON.stringify(options.body);
+  }
+
+  if (options.headers) {
+    for (const [name, value] of Object.entries(options.headers)) {
+      headers.set(name, value);
+    }
   }
 
   if (method !== "GET" && method !== "HEAD") {
@@ -447,22 +457,30 @@ export function createDirectory(
   parentPath: string,
   name: string,
 ): Promise<void> {
-  return request<void>(ENDPOINTS.fileMkdir, {
+  return request<void>(ENDPOINTS.fileMkdir(poolId), {
     method: "POST",
-    body: { pool: poolId, path: parentPath, name },
+    body: { path: parentPath, name },
   });
 }
 
+function joinLogicalPath(parent: string, name: string): string {
+  if (!parent || parent === "/") return `/${name}`;
+  return `${parent.replace(/\/+$/, "")}/${name}`;
+}
+
+/** 逐文件 PUT（octet-stream），避免 multipart 与 Helper 的 openat 抽象打架。 */
 export async function uploadFiles(
   poolId: string,
   path: string,
   files: File[],
 ): Promise<void> {
-  const form = new FormData();
-  form.set("pool", poolId);
-  form.set("path", path);
-  for (const file of files) form.append("files", file, file.name);
-  await request<void>(ENDPOINTS.fileUpload, { method: "POST", body: form });
+  for (const file of files) {
+    await request<void>(ENDPOINTS.fileUpload(poolId, joinLogicalPath(path, file.name)), {
+      method: "PUT",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    });
+  }
 }
 
 export function deleteFile(poolId: string, path: string): Promise<void> {
@@ -531,17 +549,29 @@ export function createUser(payload: CreateUserRequest): Promise<NasUser> {
   return request<NasUser>(ENDPOINTS.users, { method: "POST", body: payload });
 }
 
-export function deleteUser(id: number | string): Promise<void> {
-  return request<void>(ENDPOINTS.user(id), { method: "DELETE" });
+/**
+ * 删除用户：票据放在请求体里（Helper 侧消费），成功后立即清掉本地 ticket。
+ * `confirm_username` 必须与目标用户名完全一致，防止误删。
+ */
+export async function deleteUser(
+  id: number | string,
+  confirmUsername: string,
+): Promise<void> {
+  const ticket = getReauthTicket();
+  if (!ticket) {
+    throw new ApiError(401, "auth.reauth_required", "请先完成重新认证");
+  }
+  await request<void>(ENDPOINTS.user(id), {
+    method: "DELETE",
+    body: { ticket: ticket.token, confirm_username: confirmUsername },
+  });
+  clearReauthTicket();
 }
 
 export function createGroup(payload: CreateGroupRequest): Promise<NasGroup> {
   return request<NasGroup>(ENDPOINTS.groups, { method: "POST", body: payload });
 }
 
-export function deleteGroup(id: number | string): Promise<void> {
-  return request<void>(ENDPOINTS.group(id), { method: "DELETE" });
-}
 
 /* ------------------------------------------------------------------ *
  * 依赖检查 / 审计

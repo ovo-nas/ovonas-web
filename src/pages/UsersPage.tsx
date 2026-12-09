@@ -5,18 +5,12 @@ import {
   ApiError,
   createGroup,
   createUser,
-  deleteGroup,
   deleteUser,
   isEndpointMissing,
   listGroups,
   listUsers,
 } from "../api/client";
-import {
-  ENDPOINTS,
-  type NasGroup,
-  type NasUser,
-  type Role,
-} from "../api/endpoints";
+import { ENDPOINTS, type NasUser, type Role } from "../api/endpoints";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
@@ -29,7 +23,7 @@ import {
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
 import { StatusBadge } from "../components/StatusBadge";
-import { formatDateTime, formatRole } from "../lib/format";
+import { formatRole } from "../lib/format";
 
 const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
   { value: "administrator", label: "管理员" },
@@ -48,7 +42,6 @@ interface UserFormState {
 interface GroupFormState {
   name: string;
   gid: string;
-  description: string;
 }
 
 interface FormError {
@@ -62,7 +55,7 @@ function emptyUserForm(): UserFormState {
 }
 
 function emptyGroupForm(): GroupFormState {
-  return { name: "", gid: "", description: "" };
+  return { name: "", gid: "" };
 }
 
 function userStatusTone(status: string | null | undefined): "ok" | "warn" | "neutral" {
@@ -85,7 +78,6 @@ export function UsersPage() {
   const [creatingGroup, setCreatingGroup] = useState(false);
 
   const [deleteUserTarget, setDeleteUserTarget] = useState<NasUser | null>(null);
-  const [deleteGroupTarget, setDeleteGroupTarget] = useState<NasGroup | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const openUserModal = () => {
@@ -206,7 +198,6 @@ export function UsersPage() {
 
       await createGroup({
         name,
-        description: groupForm.description.trim() || undefined,
         gid: gid ? Number(gid) : undefined,
       });
       setGroupOpen(false);
@@ -248,7 +239,7 @@ export function UsersPage() {
       });
       if (!authorized) return;
 
-      await deleteUser(target.id);
+      await deleteUser(target.id, target.username);
       setDeleteUserTarget(null);
       setNotice({ tone: "ok", title: "用户已删除", message: target.username });
       void usersQuery.refetch();
@@ -282,54 +273,6 @@ export function UsersPage() {
     }
   };
 
-  const handleDeleteGroup = async () => {
-    if (!deleteGroupTarget || deleteBusy) return;
-    const target = deleteGroupTarget;
-    setDeleteBusy(true);
-    setNotice(null);
-    try {
-      const authorized = await requestReauth({
-        op: "group.delete",
-        target: target.name,
-        actionLabel: `删除用户组「${target.name}」`,
-        summary: <>{target.member_count ?? target.members?.length ?? 0} 名成员</>,
-        digest: { group_id: target.id, name: target.name },
-      });
-      if (!authorized) return;
-
-      await deleteGroup(target.id);
-      setDeleteGroupTarget(null);
-      setNotice({ tone: "ok", title: "用户组已删除", message: target.name });
-      void groupsQuery.refetch();
-    } catch (error) {
-      if (isEndpointMissing(error)) {
-        setDeleteGroupTarget(null);
-        setNotice({
-          tone: "pending",
-          title: "后端未实现",
-          message: "重新认证已通过，但删除用户组接口尚未提供。",
-          method: "DELETE",
-          path: ENDPOINTS.group(target.id),
-        });
-      } else if (error instanceof ApiError) {
-        setDeleteGroupTarget(null);
-        setNotice({
-          tone: "error",
-          title: "删除用户组失败",
-          message: (
-            <>
-              {error.message} <span className="mono">({error.code})</span>
-            </>
-          ),
-        });
-      } else {
-        setDeleteGroupTarget(null);
-        setNotice({ tone: "error", title: "删除用户组失败", message: "发生未知错误" });
-      }
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
 
   return (
     <div className="stack">
@@ -375,7 +318,7 @@ export function UsersPage() {
           <PendingPanel
             method="GET"
             path={ENDPOINTS.users}
-            description="需要返回 id、username、role、host_uid、groups 与状态。"
+            description="需要返回 id、username、role、host_uid、host_gid、disabled 与时间戳。"
             onRetry={() => void usersQuery.refetch()}
           />
         ) : usersQuery.isError ? (
@@ -403,7 +346,7 @@ export function UsersPage() {
                   <th>用户名</th>
                   <th>角色</th>
                   <th>宿主 UID</th>
-                  <th>用户组</th>
+                  <th>显示名</th>
                   <th>状态</th>
                   <th className="actions-col">操作</th>
                 </tr>
@@ -420,15 +363,12 @@ export function UsersPage() {
                     </td>
                     <td className="mono">{user.host_uid ?? "—"}</td>
                     <td className="cell-wrap">
-                      {user.groups && user.groups.length > 0 ? user.groups.join(", ") : <span className="muted">—</span>}
+                      {user.display_name ?? <span className="muted">—</span>}
                     </td>
                     <td>
-                      <StatusBadge tone={userStatusTone(user.status)}>
-                        {user.status === "disabled" ? "已禁用" : user.status === "active" ? "正常" : "未知"}
+                      <StatusBadge tone={userStatusTone(user.disabled ? "disabled" : "active")}>
+                        {user.disabled ? "已禁用" : "正常"}
                       </StatusBadge>
-                      {user.last_login_at ? (
-                        <div className="cell-sub">上次登录 {formatDateTime(user.last_login_at)}</div>
-                      ) : null}
                     </td>
                     <td className="actions-col">
                       <button
@@ -469,7 +409,7 @@ export function UsersPage() {
           <PendingPanel
             method="GET"
             path={ENDPOINTS.groups}
-            description="需要返回 id、name、gid、description 与成员数。"
+            description="需要返回 id、name、gid 与成员列表。"
             onRetry={() => void groupsQuery.refetch()}
           />
         ) : groupsQuery.isError ? (
@@ -496,35 +436,21 @@ export function UsersPage() {
                 <tr>
                   <th>名称</th>
                   <th>GID</th>
-                  <th>描述</th>
                   <th>成员</th>
-                  <th className="actions-col">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {(groupsQuery.data ?? []).map((group) => (
                   <tr key={group.id}>
                     <td className="cell-main">{group.name}</td>
-                    <td className="mono">{group.gid ?? "—"}</td>
-                    <td className="cell-wrap">{group.description ?? <span className="muted">—</span>}</td>
+                    <td className="mono">{group.gid}</td>
                     <td>
-                      <span className="num">
-                        {group.member_count ?? group.members?.length ?? 0}
-                      </span>
-                      {group.members && group.members.length > 0 ? (
-                        <div className="cell-sub cell-wrap">{group.members.join(", ")}</div>
+                      <span className="num">{group.members.length}</span>
+                      {group.members.length > 0 ? (
+                        <div className="cell-sub cell-wrap">
+                          {group.members.map((member) => member.username).join(", ")}
+                        </div>
                       ) : null}
-                    </td>
-                    <td className="actions-col">
-                      <button
-                        type="button"
-                        className="icon-button icon-button--sm"
-                        title="删除用户组（需要重新认证）"
-                        aria-label={`删除用户组 ${group.name}`}
-                        onClick={() => setDeleteGroupTarget(group)}
-                      >
-                        <Icon name="trash" size={15} />
-                      </button>
                     </td>
                   </tr>
                 ))}
@@ -675,17 +601,6 @@ export function UsersPage() {
               placeholder="留空由系统分配"
             />
           </label>
-          <label className="field">
-            <span>描述</span>
-            <textarea
-              value={groupForm.description}
-              onChange={(event) =>
-                setGroupForm((form) => ({ ...form, description: event.target.value }))
-              }
-              placeholder="媒体目录读写"
-              rows={3}
-            />
-          </label>
         </form>
       </Modal>
 
@@ -710,26 +625,6 @@ export function UsersPage() {
         ) : null}
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={deleteGroupTarget !== null}
-        title="删除用户组"
-        danger
-        busy={deleteBusy}
-        confirmLabel="重新认证并删除"
-        onCancel={() => {
-          if (!deleteBusy) setDeleteGroupTarget(null);
-        }}
-        onConfirm={() => void handleDeleteGroup()}
-      >
-        {deleteGroupTarget ? (
-          <>
-            <p>
-              将删除用户组 <strong>{deleteGroupTarget.name}</strong>。
-            </p>
-            <p className="muted">组内用户不会被删除，但会失去该组带来的共享权限。</p>
-          </>
-        ) : null}
-      </ConfirmDialog>
     </div>
   );
 }
