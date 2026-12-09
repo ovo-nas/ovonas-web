@@ -18,8 +18,11 @@
   --ok: #2f7d4f;
   --warn: #a86a18;
   --error: #b23a2f;
-  --on-ink: #ffffff;
-  --ink-hover: #2b2b28;
+  /* 反相面（Logo、头像、选中导航、主按钮）：深色模式下不翻成亮白，避免刺眼 */
+  --invert-bg: #1d1d1b;
+  --invert-fg: #ffffff;
+  --invert-hover: #2c2c29;
+  --bar: #1d1d1b;
   --hover: #f6f6f1;
   --track: #ecece6;
   --code-bg: #f1f1ec;
@@ -42,8 +45,10 @@
   --ok: #63c186;
   --warn: #d8a35b;
   --error: #e57d72;
-  --on-ink: #161614;
-  --ink-hover: #d9d9d1;
+  --invert-bg: #2e2e29;
+  --invert-fg: #f1f1ea;
+  --invert-hover: #3a3a34;
+  --bar: #8c8c82;
   --hover: #232320;
   --track: #2a2a26;
   --code-bg: #232320;
@@ -151,8 +156,8 @@ p {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--invert-bg);
+  color: var(--invert-fg);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -200,9 +205,9 @@ p {
 
 .nav-item--active,
 .nav-item--active:hover {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
+  background: var(--invert-bg);
+  border-color: var(--invert-bg);
+  color: var(--invert-fg);
 }
 
 .workspace {
@@ -250,8 +255,8 @@ p {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--invert-bg);
+  color: var(--invert-fg);
   font-size: 13px;
   font-weight: 600;
 }
@@ -492,7 +497,7 @@ p {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--ink);
+  background: var(--bar);
 }
 
 .meter__fill--high {
@@ -552,13 +557,13 @@ p {
 }
 
 .button--solid {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
+  background: var(--invert-bg);
+  border-color: var(--invert-bg);
+  color: var(--invert-fg);
 }
 
 .button--solid:hover {
-  background: var(--ink-hover);
+  background: var(--invert-hover);
 }
 
 .button--outline {
@@ -732,7 +737,7 @@ p {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--bar);
   animation: dot-pulse 1.4s ease-in-out infinite;
 }
 
