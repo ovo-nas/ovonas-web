@@ -11,7 +11,29 @@ export type IconName =
   | "refresh"
   | "logout"
   | "sun"
-  | "moon";
+  | "moon"
+  | "plus"
+  | "upload"
+  | "trash"
+  | "folder"
+  | "file"
+  | "search"
+  | "close"
+  | "chevron-right"
+  | "chevron-down"
+  | "arrow-left"
+  | "external"
+  | "lock"
+  | "warning"
+  | "check"
+  | "database"
+  | "server"
+  | "layers"
+  | "key"
+  | "download"
+  | "play"
+  | "stop"
+  | "info";
 
 const PATHS: Record<IconName, ReactNode> = {
   home: (
@@ -83,6 +105,99 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   moon: (
     <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a7.2 7.2 0 1 0 10.2 10.2z" />
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  upload: (
+    <>
+      <path d="M12 16V4.5M7.5 9 12 4.5 16.5 9" />
+      <path d="M4.5 14.5v4.5h15v-4.5" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4.5 7h15" />
+      <path d="M9.5 7V4.5h5V7" />
+      <path d="M6.5 7l1 13h9l1-13" />
+      <path d="M10 11v5M14 11v5" />
+    </>
+  ),
+  folder: <path d="M3.5 6.5h6l2 2h9v10.5h-17z" />,
+  file: (
+    <>
+      <path d="M6 3.5h8l4 4v13H6z" />
+      <path d="M14 3.5v4h4" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="5.5" />
+      <path d="m15 15 4.5 4.5" />
+    </>
+  ),
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  "chevron-right": <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
+  "chevron-down": <path d="m5.5 9.5 6.5 6.5 6.5-6.5" />,
+  "arrow-left": <path d="M19 12H5M10 6.5 4.5 12l5.5 5.5" />,
+  external: (
+    <>
+      <path d="M13 4.5h6.5V11" />
+      <path d="M19.5 4.5 11 13" />
+      <path d="M17 14v5.5H4.5V7H10" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5.5" y="10" width="13" height="10" rx="2" />
+      <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M12 4 2.8 20h18.4z" />
+      <path d="M12 9.5V14M12 17v.1" />
+    </>
+  ),
+  check: <path d="m4.5 12.5 5 5 10-11" />,
+  database: (
+    <>
+      <ellipse cx="12" cy="6" rx="6.5" ry="2.5" />
+      <path d="M5.5 6v12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V6" />
+      <path d="M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5" />
+    </>
+  ),
+  server: (
+    <>
+      <rect x="4" y="4" width="16" height="6" rx="1.5" />
+      <rect x="4" y="14" width="16" height="6" rx="1.5" />
+      <path d="M7.5 7h.1M7.5 17h.1M11 7h5M11 17h5" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3.5 8 4-8 4-8-4z" />
+      <path d="m4 12 8 4 8-4" />
+      <path d="m4 16.5 8 4 8-4" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="12" r="3.5" />
+      <path d="M11.5 12H21M18 12v3.5M15 12v2.5" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 4.5V16M7.5 11.5 12 16l4.5-4.5" />
+      <path d="M4.5 19.5h15" />
+    </>
+  ),
+  play: <path d="M8 5.5v13l10-6.5z" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.5M12 8v.1" />
+    </>
   ),
 };
 

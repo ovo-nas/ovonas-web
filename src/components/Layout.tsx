@@ -8,6 +8,8 @@ import { ThemeToggle } from "./ThemeToggle";
 
 interface LayoutProps {
   page: PageKey;
+  /** 顶栏标题；详情页可覆盖为更具体的一层。 */
+  title?: string;
   user: SessionUser;
   onLogout: () => void;
   loggingOut?: boolean;
@@ -20,7 +22,14 @@ interface LayoutProps {
  * 布局刻意保持"工具"感：无渐变、无玻璃效果、无装饰性动效；
  * 导航是带图标与文字的大块按钮，当前页用实心黑底标示。
  */
-export function Layout({ page, user, onLogout, loggingOut = false, children }: LayoutProps) {
+export function Layout({
+  page,
+  title,
+  user,
+  onLogout,
+  loggingOut = false,
+  children,
+}: LayoutProps) {
   const initial = user.username.trim().charAt(0).toUpperCase() || "?";
 
   const renderItem = (item: (typeof NAV_ITEMS)[number]) => {
@@ -57,7 +66,7 @@ export function Layout({ page, user, onLogout, loggingOut = false, children }: L
 
       <div className="workspace">
         <header className="topbar">
-          <h1 className="topbar__title">{PAGE_TITLES[page]}</h1>
+          <h1 className="topbar__title">{title ?? PAGE_TITLES[page]}</h1>
 
           <div className="topbar__right">
             <ThemeToggle />

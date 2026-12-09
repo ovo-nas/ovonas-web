@@ -36,3 +36,131 @@ export const PAGE_TITLES: Record<PageKey, string> = {
   users: "用户",
   settings: "设置",
 };
+
+/* ------------------------------------------------------------------ *
+ * 路由
+ *
+ * hash 形如：
+ *   #/storage
+ *   #/storage/<pool-id>
+ *   #/files?pool=<pool-id>&path=<相对路径>
+ *   #/store/<app-id>
+ * 查询参数放在 hash 内，刷新与服务端 SPA 回退都不会丢状态。
+ * ------------------------------------------------------------------ */
+
+export type AppRoute =
+  | { name: "login" }
+  | { name: "home" }
+  | { name: "files"; poolId: string | null; path: string }
+  | { name: "docker" }
+  | { name: "store"; appId: string | null }
+  | { name: "storage"; poolId: string | null }
+  | { name: "users" }
+  | { name: "settings" }
+  | { name: "not-found"; path: string };
+
+/** 解析当前 `window.location.hash`（不带 `#` 也可以）。 */
+export function parseRoute(hash: string): AppRoute {
+  const raw = hash.replace(/^#/, "");
+  const queryIndex = raw.indexOf("?");
+  const pathname = (queryIndex >= 0 ? raw.slice(0, queryIndex) : raw) || "/";
+  const query = new URLSearchParams(queryIndex >= 0 ? raw.slice(queryIndex + 1) : "");
+
+  const segments = pathname
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+
+  const head = segments[0];
+  if (!head) return { name: "home" };
+
+  switch (head) {
+    case "login":
+      return { name: "login" };
+    case "dashboard":
+      return { name: "home" };
+    case "files":
+      return {
+        name: "files",
+        poolId: query.get("pool") || null,
+        path: query.get("path") ?? "",
+      };
+    case "docker":
+      return { name: "docker" };
+    case "store":
+      return { name: "store", appId: segments[1] ?? null };
+    case "storage":
+      return { name: "storage", poolId: segments[1] ?? null };
+    case "users":
+      return { name: "users" };
+    case "settings":
+      return { name: "settings" };
+    default:
+      return { name: "not-found", path: pathname };
+  }
+}
+
+/** 路由对应的侧栏高亮项。 */
+export function pageOfRoute(route: AppRoute): PageKey | null {
+  switch (route.name) {
+    case "home":
+      return "home";
+    case "files":
+      return "files";
+    case "docker":
+      return "docker";
+    case "store":
+      return "store";
+    case "storage":
+      return "storage";
+    case "users":
+      return "users";
+    case "settings":
+      return "settings";
+    default:
+      return null;
+  }
+}
+
+/** 顶栏标题；详情页给出更具体的一层。 */
+export function titleOfRoute(route: AppRoute): string {
+  switch (route.name) {
+    case "storage":
+      return route.poolId ? "存储池详情" : PAGE_TITLES.storage;
+    case "store":
+      return route.appId ? "应用详情" : PAGE_TITLES.store;
+    default: {
+      const page = pageOfRoute(route);
+      return page ? PAGE_TITLES[page] : "ovoNAS";
+    }
+  }
+}
+
+/** 文件页 URL；`path` 是相对于池根目录的逻辑路径。 */
+export function filesHash(poolId?: string | null, path = ""): string {
+  const params = new URLSearchParams();
+  if (poolId) params.set("pool", poolId);
+  const normalized = path.replace(/^\/+/, "");
+  if (normalized) params.set("path", normalized);
+  const query = params.toString();
+  return `#/files${query ? `?${query}` : ""}`;
+}
+
+export function storageHash(poolId?: string | null): string {
+  return poolId ? `#/storage/${encodeURIComponent(poolId)}` : "#/storage";
+}
+
+export function storeHash(appId?: string | null): string {
+  return appId ? `#/store/${encodeURIComponent(appId)}` : "#/store";
+}
+
+export function navigate(hash: string): void {
+  if (window.location.hash === hash) return;
+  window.location.hash = hash;
+}

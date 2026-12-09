@@ -4,10 +4,39 @@
  * 约定（§16 / ADR-0007）：
  * - 同源部署，会话用 HttpOnly Cookie；所有请求 `credentials: "include"`。
  * - 写请求必须带 `X-CSRF-Token`；token 来自登录响应，只存在内存中，刷新即失效。
+ * - 高危操作重新认证成功后，一次性 ticket 只存内存，并自动放进
+ *   `X-Ovonas-Ticket` 头（TTL 约 120 秒，消费后失效）。
  * - 错误体是 `application/problem+json`，带稳定机器码；统一抛 [`ApiError`]。
  * - 任意接口返回 401 时广播 [`UNAUTHORIZED_EVENT`]，由 App 统一退回登录页。
+ *   `/auth/*` 自己处理 401（登录密码错误、二次认证失败），不广播。
  */
 
+import {
+  ENDPOINTS,
+  type AppDetail,
+  type AppInstallRequest,
+  type AuditEvent,
+  type CatalogApp,
+  type ContainerInfo,
+  type CreateGroupRequest,
+  type CreateUserRequest,
+  type DependenciesResult,
+  type FileEntry,
+  type FileListing,
+  type FileListResponse,
+  type ListResponse,
+  type NasGroup,
+  type NasUser,
+  type PoolAction,
+  type ReauthRequest,
+  type ReauthResponse,
+  type RuntimeInstallRequest,
+  type RuntimeStatus,
+  type StorageDevice,
+  type StoragePool,
+  type StoragePoolDetail,
+  type TaskReference,
+} from "./endpoints";
 import { describeProblem } from "./messages";
 import type {
   Health,
@@ -21,6 +50,7 @@ import type {
 
 const API_BASE = "/api/v1";
 const REQUEST_TIMEOUT_MS = 15_000;
+const TICKET_FALLBACK_TTL_MS = 120_000;
 
 /** 会话失效事件名；`detail` 为可选的 `Problem`。 */
 export const UNAUTHORIZED_EVENT = "ovonas:unauthorized";
@@ -34,6 +64,52 @@ export function setCsrfToken(token: string | null): void {
 export function getCsrfToken(): string | null {
   return csrfToken;
 }
+
+/* ------------------------------------------------------------------ *
+ * 一次性授权 ticket
+ * ------------------------------------------------------------------ */
+
+export interface StoredTicket {
+  token: string;
+  op: string;
+  target: string;
+  /** Unix 毫秒。 */
+  expiresAt: number;
+}
+
+let reauthTicket: StoredTicket | null = null;
+
+/** 保存重新认证返回的 ticket；只在内存里，不写 localStorage。 */
+export function setReauthTicket(response: ReauthResponse): StoredTicket {
+  const parsed = Date.parse(response.expires_at);
+  const expiresAt = Number.isFinite(parsed) ? parsed : Date.now() + TICKET_FALLBACK_TTL_MS;
+  const ticket: StoredTicket = {
+    token: response.token,
+    op: response.op,
+    target: response.target,
+    expiresAt,
+  };
+  reauthTicket = ticket;
+  return ticket;
+}
+
+/** 读取当前 ticket；过期即丢弃。 */
+export function getReauthTicket(): StoredTicket | null {
+  if (!reauthTicket) return null;
+  if (reauthTicket.expiresAt <= Date.now() + 1_000) {
+    reauthTicket = null;
+    return null;
+  }
+  return reauthTicket;
+}
+
+export function clearReauthTicket(): void {
+  reauthTicket = null;
+}
+
+/* ------------------------------------------------------------------ *
+ * 错误
+ * ------------------------------------------------------------------ */
 
 /** 结构化 API 错误；`code` 为稳定机器码，`message` 已本地化。 */
 export class ApiError extends Error {
@@ -62,6 +138,25 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/**
+ * 端点是否尚未实现。
+ *
+ * 404 / 405 都可能来自"路由还没挂载"；页面据此展示带路径的空状态。
+ * 注意：资源本身的 404 也长这样，调用方在语义明确时应先查列表再判定。
+ */
+export function isEndpointMissing(error: unknown): boolean {
+  return isApiError(error) && (error.status === 404 || error.status === 405);
+}
+
+/** 错误里可展示的稳定机器码。 */
+export function errorCode(error: unknown): string | undefined {
+  return isApiError(error) ? error.code : undefined;
+}
+
+/* ------------------------------------------------------------------ *
+ * 请求内核
+ * ------------------------------------------------------------------ */
+
 interface RequestOptions {
   method?: string;
   body?: unknown;
@@ -87,26 +182,34 @@ async function readProblem(response: Response): Promise<Problem | null> {
   }
 }
 
+function apiPath(path: string): string {
+  return path.startsWith(API_BASE) ? path : `${API_BASE}${path}`;
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers({ Accept: "application/json" });
 
-  let body: string | undefined;
-  if (options.body !== undefined) {
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body;
+  } else if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
     body = JSON.stringify(options.body);
   }
 
-  if (method !== "GET" && method !== "HEAD" && csrfToken) {
-    headers.set("X-CSRF-Token", csrfToken);
+  if (method !== "GET" && method !== "HEAD") {
+    if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
+    const ticket = getReauthTicket();
+    if (ticket) headers.set("X-Ovonas-Ticket", ticket.token);
   }
 
-  const signal =
-    options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const url = apiPath(path);
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(url, {
       method,
       headers,
       body,
@@ -145,6 +248,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
     if (response.status === 401) {
       setCsrfToken(null);
+      clearReauthTicket();
       if (!options.silentUnauthorized && !path.startsWith("/auth/")) {
         window.dispatchEvent(
           new CustomEvent<Problem | null>(UNAUTHORIZED_EVENT, { detail: problem }),
@@ -170,9 +274,26 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 }
 
+/** 列表归一化：裸数组、`items`、领域键名都接受。 */
+function itemsFrom<T>(payload: unknown, keys: readonly string[]): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  if (typeof payload === "object" && payload !== null) {
+    const record = payload as Record<string, unknown>;
+    for (const key of keys) {
+      const value = record[key];
+      if (Array.isArray(value)) return value as T[];
+    }
+  }
+  return [];
+}
+
+/* ------------------------------------------------------------------ *
+ * 认证
+ * ------------------------------------------------------------------ */
+
 /** 登录；成功后 CSRF token 只写入内存。 */
 export async function login(username: string, password: string): Promise<LoginResponse> {
-  const result = await request<LoginResponse>("/auth/login", {
+  const result = await request<LoginResponse>(ENDPOINTS.login, {
     method: "POST",
     body: { username, password },
     silentUnauthorized: true,
@@ -184,9 +305,10 @@ export async function login(username: string, password: string): Promise<LoginRe
 /** 登出；无论服务端结果如何都清空本地 token。 */
 export async function logout(): Promise<void> {
   try {
-    await request<void>("/auth/logout", { method: "POST", silentUnauthorized: true });
+    await request<void>(ENDPOINTS.logout, { method: "POST", silentUnauthorized: true });
   } finally {
     setCsrfToken(null);
+    clearReauthTicket();
   }
 }
 
@@ -196,7 +318,7 @@ export async function logout(): Promise<void> {
  */
 export async function restoreSession(): Promise<SessionResponse | null> {
   try {
-    const result = await request<SessionResponse>("/auth/session", {
+    const result = await request<SessionResponse>(ENDPOINTS.session, {
       silentUnauthorized: true,
     });
     setCsrfToken(result.csrf_token);
@@ -213,16 +335,248 @@ export async function restoreSession(): Promise<SessionResponse | null> {
   }
 }
 
+/**
+ * 重新认证：把宿主机用户名 + sudo 密码交给 Core，换一次性 ticket。
+ * 成功后 ticket 存内存，后续写请求自动带 `X-Ovonas-Ticket`。
+ */
+export async function reauth(payload: ReauthRequest): Promise<ReauthResponse> {
+  const result = await request<ReauthResponse>(ENDPOINTS.reauth, {
+    method: "POST",
+    body: payload,
+    // 401 = 密码错误，不是会话过期，绝不能触发全局登出。
+    silentUnauthorized: true,
+  });
+  setReauthTicket(result);
+  return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * 系统信息 / 任务
+ * ------------------------------------------------------------------ */
+
 export function getHealth(signal?: AbortSignal): Promise<Health> {
-  return request<Health>("/health", { signal });
+  return request<Health>(ENDPOINTS.health, { signal });
 }
 
 export function getSystemInfo(signal?: AbortSignal): Promise<SystemInfo> {
-  return request<SystemInfo>("/system/info", { signal });
+  return request<SystemInfo>(ENDPOINTS.systemInfo, { signal });
 }
 
 /** 任务列表；兼容 Core 直接返回数组的早期实现。 */
 export async function listTasks(signal?: AbortSignal): Promise<Task[]> {
-  const result = await request<TaskListResponse | Task[]>("/tasks", { signal });
+  const result = await request<TaskListResponse | Task[]>(ENDPOINTS.tasks, { signal });
   return Array.isArray(result) ? result : result.tasks;
 }
+
+/* ------------------------------------------------------------------ *
+ * 存储
+ * ------------------------------------------------------------------ */
+
+export async function listStorageDevices(signal?: AbortSignal): Promise<StorageDevice[]> {
+  const result = await request<unknown>(ENDPOINTS.storageDevices, { signal });
+  return itemsFrom<StorageDevice>(result, ["items", "devices"]);
+}
+
+/** 后端早期实现可能缺 `members`；界面不因字段缺失而崩溃。 */
+function poolMembers(value: unknown): StoragePool["members"] {
+  return Array.isArray(value) ? (value as StoragePool["members"]) : [];
+}
+
+export async function listStoragePools(signal?: AbortSignal): Promise<StoragePool[]> {
+  const result = await request<unknown>(ENDPOINTS.storagePools, { signal });
+  return itemsFrom<StoragePool>(result, ["items", "pools"]).map((pool) => ({
+    ...pool,
+    members: poolMembers(pool.members),
+  }));
+}
+
+export async function getStoragePool(
+  id: string,
+  signal?: AbortSignal,
+): Promise<StoragePoolDetail> {
+  const result = await request<StoragePoolDetail | { pool: StoragePoolDetail }>(
+    ENDPOINTS.storagePool(id),
+    { signal },
+  );
+  const pool =
+    typeof result === "object" && result !== null && "pool" in result ? result.pool : result;
+  return { ...pool, members: poolMembers(pool.members) };
+}
+
+/** 挂载 / 卸载 / Scrub 都走 Task Manager，返回任务引用。 */
+export function runPoolAction(
+  id: string,
+  action: PoolAction,
+  signal?: AbortSignal,
+): Promise<TaskReference> {
+  const path =
+    action === "mount"
+      ? ENDPOINTS.storagePoolMount(id)
+      : action === "unmount"
+        ? ENDPOINTS.storagePoolUnmount(id)
+        : ENDPOINTS.storagePoolScrub(id);
+  return request<TaskReference>(path, { method: "POST", signal });
+}
+
+/* ------------------------------------------------------------------ *
+ * 文件
+ * ------------------------------------------------------------------ */
+
+export async function listFiles(
+  poolId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<FileListing> {
+  const result = await request<FileListResponse | FileEntry[]>(ENDPOINTS.files(poolId, path), {
+    signal,
+  });
+  if (Array.isArray(result)) {
+    return { pool: poolId, path, entries: result };
+  }
+  return {
+    pool: result.pool ?? poolId,
+    path: result.path ?? path,
+    entries: itemsFrom<FileEntry>(result, ["entries", "items"]),
+    parent: result.parent,
+    etag: result.etag,
+  };
+}
+
+export function createDirectory(
+  poolId: string,
+  parentPath: string,
+  name: string,
+): Promise<void> {
+  return request<void>(ENDPOINTS.fileMkdir, {
+    method: "POST",
+    body: { pool: poolId, path: parentPath, name },
+  });
+}
+
+export async function uploadFiles(
+  poolId: string,
+  path: string,
+  files: File[],
+): Promise<void> {
+  const form = new FormData();
+  form.set("pool", poolId);
+  form.set("path", path);
+  for (const file of files) form.append("files", file, file.name);
+  await request<void>(ENDPOINTS.fileUpload, { method: "POST", body: form });
+}
+
+export function deleteFile(poolId: string, path: string): Promise<void> {
+  return request<void>(ENDPOINTS.fileDelete(poolId, path), { method: "DELETE" });
+}
+
+/* ------------------------------------------------------------------ *
+ * 运行时
+ * ------------------------------------------------------------------ */
+
+export function getRuntimeStatus(signal?: AbortSignal): Promise<RuntimeStatus> {
+  return request<RuntimeStatus>(ENDPOINTS.runtime, { signal });
+}
+
+export async function listContainers(signal?: AbortSignal): Promise<ContainerInfo[]> {
+  const result = await request<unknown>(ENDPOINTS.runtimeContainers, { signal });
+  return itemsFrom<ContainerInfo>(result, ["items", "containers"]);
+}
+
+export function installRuntime(payload: RuntimeInstallRequest): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.runtimeInstall, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * 应用商店
+ * ------------------------------------------------------------------ */
+
+export async function listApps(signal?: AbortSignal): Promise<CatalogApp[]> {
+  const result = await request<unknown>(ENDPOINTS.apps, { signal });
+  return itemsFrom<CatalogApp>(result, ["items", "apps", "catalog"]);
+}
+
+export async function getApp(id: string, signal?: AbortSignal): Promise<AppDetail> {
+  const result = await request<AppDetail | { app: AppDetail }>(ENDPOINTS.app(id), { signal });
+  if (typeof result === "object" && result !== null && "app" in result) {
+    return result.app;
+  }
+  return result;
+}
+
+export function installApp(id: string, payload: AppInstallRequest = {}): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.appInstall(id), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * 用户与用户组
+ * ------------------------------------------------------------------ */
+
+export async function listUsers(signal?: AbortSignal): Promise<NasUser[]> {
+  const result = await request<unknown>(ENDPOINTS.users, { signal });
+  return itemsFrom<NasUser>(result, ["items", "users"]);
+}
+
+export async function listGroups(signal?: AbortSignal): Promise<NasGroup[]> {
+  const result = await request<unknown>(ENDPOINTS.groups, { signal });
+  return itemsFrom<NasGroup>(result, ["items", "groups"]);
+}
+
+export function createUser(payload: CreateUserRequest): Promise<NasUser> {
+  return request<NasUser>(ENDPOINTS.users, { method: "POST", body: payload });
+}
+
+export function deleteUser(id: number | string): Promise<void> {
+  return request<void>(ENDPOINTS.user(id), { method: "DELETE" });
+}
+
+export function createGroup(payload: CreateGroupRequest): Promise<NasGroup> {
+  return request<NasGroup>(ENDPOINTS.groups, { method: "POST", body: payload });
+}
+
+export function deleteGroup(id: number | string): Promise<void> {
+  return request<void>(ENDPOINTS.group(id), { method: "DELETE" });
+}
+
+/* ------------------------------------------------------------------ *
+ * 依赖检查 / 审计
+ * ------------------------------------------------------------------ */
+
+export async function getDependencies(signal?: AbortSignal): Promise<DependenciesResult> {
+  const result = await request<unknown>(ENDPOINTS.dependencies, { signal });
+  if (typeof result === "object" && result !== null) {
+    const record = result as Record<string, unknown>;
+    return {
+      checked_at:
+        typeof record.checked_at === "string" ? record.checked_at : undefined,
+      items: itemsFrom(record, ["items", "dependencies"]),
+    };
+  }
+  return { items: [] };
+}
+
+/**
+ * 审计事件：优先 `/audit/events`（当前 Core 已实现），
+ * 404/405 时回退到需求里的 `/audit?limit=` 别名。
+ */
+export async function listAuditEvents(
+  limit: number,
+  signal?: AbortSignal,
+): Promise<AuditEvent[]> {
+  let payload: unknown;
+  try {
+    payload = await request<unknown>(ENDPOINTS.auditEvents(limit), { signal });
+  } catch (error) {
+    if (!isEndpointMissing(error)) throw error;
+    payload = await request<unknown>(ENDPOINTS.auditLegacy(limit), { signal });
+  }
+  return itemsFrom<AuditEvent>(payload, ["items", "events"]);
+}
+
+/** 暴露给界面的列表响应形状（仅类型用途）。 */
+export type { ListResponse };

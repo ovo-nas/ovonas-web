@@ -1,5 +1,46 @@
 import type { Role } from "../api/types";
 
+/** 字节 → 人类可读（二进制单位，与块设备容量一致）。 */
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
+    return "—";
+  }
+  if (bytes === 0) return "0 B";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] as const;
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(digits)} ${units[unit]}`;
+}
+
+/** RFC 3339 → 本地时间；空值显示破折号。 */
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+/** RFC 3339 → 仅时间（用于 ticket 到期展示）。 */
+export function formatTime(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("zh-CN", { hour12: false });
+}
+
 /** KiB（`/proc/meminfo` 单位）→ 人类可读。 */
 export function formatKib(kib: number): string {
   if (!Number.isFinite(kib) || kib <= 0) return "—";
@@ -48,4 +89,24 @@ const ROLE_LABELS: Record<Role, string> = {
 export function roleLabel(role: Role): string {
   // 服务端可能返回未知角色；Record<Role, …> 在运行时没有该键时回退原值。
   return ROLE_LABELS[role] || role;
+}
+
+/** 服务端字段可能是 string；未知角色原样展示。 */
+export function formatRole(role: string): string {
+  return role in ROLE_LABELS ? ROLE_LABELS[role as Role] : role;
+}
+
+/** 审计结果 → 中文。 */
+export function auditOutcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case "success":
+      return "成功";
+    case "denied":
+      return "已拒绝";
+    case "failure":
+    case "failed":
+      return "失败";
+    default:
+      return outcome || "未知";
+  }
 }

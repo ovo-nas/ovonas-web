@@ -1,0 +1,463 @@
+/**
+ * Core API 端点与响应类型的单一事实来源。
+ *
+ * 目的：前端与后端（`crates/ovonas-core/src/api`）对齐时只需要看这一个文件。
+ * 每个路径都显式标注方法、查询参数与响应形状；后端尚未实现的端点也先在这里
+ * 声明，界面据此显示"后端未实现"空状态，而不是伪造数据。
+ *
+ * 约定：
+ * - 所有路径都相对于 `/api/v1`（见 `client.ts` 的 `API_BASE`）；
+ * - 路径参数一律 `encodeURIComponent`；
+ * - 列表响应允许 `items` / 领域名（如 `devices`）两种外层键，客户端做归一化；
+ * - 时间均为 RFC 3339 字符串。
+ */
+
+import type { Role } from "./types";
+
+export type { Role };
+
+/* ------------------------------------------------------------------ *
+ * 通用
+ * ------------------------------------------------------------------ */
+
+/** 列表响应的推荐形状；客户端同时兼容裸数组与旧键名。 */
+export interface ListResponse<T> {
+  items: T[];
+  total?: number;
+}
+
+/** `POST` 类操作返回的异步任务引用（Task Manager）。 */
+export interface TaskReference {
+  task_id?: string;
+  /** 早期实现可能直接内联任务对象。 */
+  task?: { id: string; kind: string; status: string };
+}
+
+/** 统一问题体，与 `crates/ovonas-common/src/error.rs` 对齐。 */
+export interface ApiProblem {
+  code: string;
+  message: string;
+  detail?: string;
+  trace_id?: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * 存储（§4 / §21.3）
+ * ------------------------------------------------------------------ */
+
+export type SmartHealth = "passed" | "failed" | "unknown";
+
+export interface SmartSummary {
+  health: SmartHealth;
+  temperature_celsius?: number | null;
+  power_on_hours?: number | null;
+  message?: string | null;
+}
+
+export type DeviceKind = "disk" | "partition" | "virtual" | "loop" | "unknown";
+
+export type StableIdKind = "by_id" | "partuuid" | "uuid";
+
+/** `GET /api/v1/storage/devices` 的条目。 */
+export interface StorageDevice {
+  /** 稳定标识（优先 by-id）；不允许把 `/dev/sdX` 当作授权目标。 */
+  id: string;
+  /** 展示用路径，例如 `/dev/disk/by-id/ata-...`。 */
+  path?: string | null;
+  /** 内核名，仅用于排障展示。 */
+  name?: string | null;
+  model?: string | null;
+  serial?: string | null;
+  vendor?: string | null;
+  /** 容量，字节。 */
+  size_bytes?: number | null;
+  kind?: DeviceKind;
+  transport?: string | null;
+  stable_id?: string | null;
+  stable_id_kind?: StableIdKind | null;
+  smart?: SmartSummary | null;
+  /** 是否是系统盘（根 / boot / efi / swap 所在设备）。 */
+  system_disk?: boolean;
+  /** 是否被锁定（系统盘或用途无法判定）。 */
+  locked?: boolean;
+  /** 锁定原因，例如"根文件系统所在磁盘"。 */
+  lock_reason?: string | null;
+  mounted?: boolean;
+  filesystem?: string | null;
+  /** 被哪个存储池占用（名称或 id）。 */
+  in_use_by?: string | null;
+}
+
+export type PoolStatus = "online" | "degraded" | "missing" | "unmounted";
+export type PoolOrigin = "created" | "imported";
+export type FilesystemKind = "ext4" | "btrfs";
+
+export interface BtrfsProfiles {
+  data: string;
+  metadata: string;
+}
+
+export interface PoolCapacity {
+  total_bytes?: number | null;
+  used_bytes?: number | null;
+  free_bytes?: number | null;
+}
+
+/** 池成员；列表接口可能只返回稳定标识字符串。 */
+export interface PoolMember {
+  id: string;
+  path?: string | null;
+  model?: string | null;
+  serial?: string | null;
+  size_bytes?: number | null;
+  state?: "present" | "missing" | "unknown";
+  smart?: SmartSummary | null;
+}
+
+/** `GET /api/v1/storage/pools` 的条目。 */
+export interface StoragePool {
+  id: string;
+  name: string;
+  /** 底层文件系统 UUID，稳定标识，与名称分离。 */
+  fs_uuid: string;
+  mount_path: string;
+  filesystem: FilesystemKind;
+  /** 列表接口可能是 `string[]`，详情接口可能是对象数组。 */
+  members: Array<string | PoolMember>;
+  profiles?: BtrfsProfiles | null;
+  status: PoolStatus;
+  origin?: PoolOrigin;
+  capacity?: PoolCapacity | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** `GET /api/v1/storage/pools/{id}`。 */
+export interface StoragePoolDetail extends Omit<StoragePool, "members"> {
+  members: Array<string | PoolMember>;
+  /** 成员设备详情（推荐键）。 */
+  member_devices?: PoolMember[] | null;
+}
+
+/** 池操作。 */
+export type PoolAction = "mount" | "unmount" | "scrub";
+
+/* ------------------------------------------------------------------ *
+ * 文件（§5 / §21.2）
+ * ------------------------------------------------------------------ */
+
+export type FileKind = "file" | "directory" | "symlink" | "other";
+
+export interface FileEntry {
+  name: string;
+  kind: FileKind;
+  size_bytes?: number | null;
+  /** RFC 3339。 */
+  modified_at?: string | null;
+  /** 权限字符串，例如 `rw-r--r--` 或 `0755`。 */
+  permissions?: string | null;
+  mode?: string | null;
+  uid?: number | null;
+  gid?: number | null;
+  /** 符号链接目标（仅用于展示，不跟随）。 */
+  target?: string | null;
+  etag?: string | null;
+}
+
+/** `GET /api/v1/files?pool=…&path=…`。 */
+export interface FileListing {
+  pool: string;
+  path: string;
+  entries: FileEntry[];
+  parent?: string | null;
+  etag?: string | null;
+}
+
+export interface FileListResponse {
+  pool?: string;
+  path?: string;
+  entries?: FileEntry[];
+  items?: FileEntry[];
+  parent?: string | null;
+  etag?: string | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * 运行时 / Docker（§7）
+ * ------------------------------------------------------------------ */
+
+export interface ComposeStatus {
+  installed: boolean;
+  version?: string | null;
+}
+
+/** `GET /api/v1/runtime`。 */
+export interface RuntimeStatus {
+  /** `docker` / `podman` / `null`。 */
+  runtime?: string | null;
+  installed: boolean;
+  running?: boolean;
+  version?: string | null;
+  compose?: ComposeStatus | null;
+  socket_path?: string | null;
+  message?: string | null;
+  checked_at?: string | null;
+}
+
+/** `GET /api/v1/runtime/containers`。 */
+export interface ContainerInfo {
+  id: string;
+  name: string;
+  image: string;
+  /** `running` / `exited` / `created` / … */
+  state: string;
+  status?: string | null;
+  ports?: string[] | null;
+  app_id?: string | null;
+  created_at?: string | null;
+}
+
+export interface RuntimeInstallRequest {
+  runtime: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * 应用商店（§8）
+ * ------------------------------------------------------------------ */
+
+export interface AppMetadata {
+  website?: string | null;
+  documentation?: string | null;
+  repository?: string | null;
+  source?: string | null;
+}
+
+export interface AppRequirements {
+  runtime?: string | null;
+  architecture?: string | null;
+}
+
+export interface AppMaintainer {
+  name?: string | null;
+  email?: string | null;
+}
+
+/** Catalog 条目；字段对应 §8.2。 */
+export interface CatalogApp {
+  id: string;
+  name: string;
+  description?: string | null;
+  version?: string | null;
+  category?: string | null;
+  icon?: string | null;
+  metadata?: AppMetadata | null;
+  requirements?: AppRequirements | null;
+  maintainer?: AppMaintainer | null;
+  installed?: boolean;
+  installed_version?: string | null;
+  status?: string | null;
+  repository?: string | null;
+  commit?: string | null;
+  updated_at?: string | null;
+}
+
+/** `GET /api/v1/apps/{id}` 的扩展详情。 */
+export interface AppDetail extends CatalogApp {
+  compose?: string | null;
+  readme?: string | null;
+  env?: Array<{ key: string; label?: string | null; required?: boolean }> | null;
+  risks?: string[] | null;
+}
+
+export interface AppInstallRequest {
+  version?: string;
+  repository?: string;
+  commit?: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * 用户与用户组（§3）
+ * ------------------------------------------------------------------ */
+
+export interface NasUser {
+  id: number;
+  username: string;
+  role: Role | string;
+  host_uid?: number | null;
+  groups?: string[] | null;
+  status?: "active" | "disabled" | string | null;
+  created_at?: string | null;
+  last_login_at?: string | null;
+}
+
+export interface NasGroup {
+  id: number;
+  name: string;
+  gid?: number | null;
+  description?: string | null;
+  members?: string[] | null;
+  member_count?: number | null;
+}
+
+export interface CreateUserRequest {
+  username: string;
+  password: string;
+  role: Role;
+  host_uid?: number;
+}
+
+export interface CreateGroupRequest {
+  name: string;
+  description?: string;
+  gid?: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * 依赖检查与审计（§10 / §13）
+ * ------------------------------------------------------------------ */
+
+export type DependencyStatus = "ok" | "missing" | "degraded" | "unknown" | "unsupported";
+
+export interface DependencyItem {
+  id: string;
+  name: string;
+  status: DependencyStatus;
+  category?: string | null;
+  /** 依赖该能力的功能，例如 `storage` / `docker` / `smb`。 */
+  required_for?: string[] | null;
+  version?: string | null;
+  install_hint?: string | null;
+  message?: string | null;
+}
+
+export interface DependenciesResult {
+  checked_at?: string | null;
+  items: DependencyItem[];
+}
+
+export interface AuditActor {
+  kind: string;
+  name: string;
+  uid?: number | null;
+}
+
+export interface AuditEvent {
+  id: string;
+  at: string;
+  source: string;
+  actor: AuditActor;
+  action: string;
+  target?: string | null;
+  outcome: string;
+  request_id?: string | null;
+  detail?: unknown;
+}
+
+/* ------------------------------------------------------------------ *
+ * 重新认证（§21.1）
+ * ------------------------------------------------------------------ */
+
+/** 已确认的高危操作类型；新增时需同步 Helper 的 OperationKind。 */
+export type ReauthOperation =
+  | "storage.pool.create"
+  | "storage.pool.delete"
+  | "storage.pool.destroy"
+  | "storage.pool.unmount"
+  | "storage.disk.wipe"
+  | "storage.filesystem.check"
+  | "storage.btrfs.device_add"
+  | "storage.btrfs.device_remove"
+  | "storage.mount"
+  | "storage.unmount"
+  | "app.install"
+  | "app.update"
+  | "app.uninstall"
+  | "config.restore"
+  | "file.purge"
+  /** 以下三类为界面需要、后端尚待加入 OperationKind 的用户管理操作。 */
+  | "user.create"
+  | "user.delete"
+  | "group.create"
+  | "group.delete";
+
+export interface ReauthRequest {
+  /** 宿主机用户名；缺省时后端使用当前登录名。 */
+  admin_user?: string;
+  password: string;
+  op: ReauthOperation | string;
+  /** 稳定目标标识（禁止 `/dev/sdX`）。 */
+  target: string;
+  /** 操作摘要，防止"授权 A 执行 B"。 */
+  operation_digest: string;
+}
+
+export interface ReauthResponse {
+  token: string;
+  op: string;
+  target: string;
+  expires_at: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * 端点表
+ * ------------------------------------------------------------------ */
+
+const enc = encodeURIComponent;
+
+export const ENDPOINTS = {
+  /* 基础 */
+  health: "/health",
+  systemInfo: "/system/info",
+  dependencies: "/dependencies",
+  tasks: "/tasks",
+  task: (id: string) => `/tasks/${enc(id)}`,
+
+  /* 认证 */
+  login: "/auth/login",
+  logout: "/auth/logout",
+  session: "/auth/session",
+  reauth: "/auth/reauth",
+
+  /* 审计：优先 `/audit/events`，兼容需求中的 `/audit` 别名 */
+  auditEvents: (limit: number) => `/audit/events?limit=${limit}`,
+  auditLegacy: (limit: number) => `/audit?limit=${limit}`,
+
+  /* 存储 */
+  storageDevices: "/storage/devices",
+  storagePools: "/storage/pools",
+  storagePool: (id: string) => `/storage/pools/${enc(id)}`,
+  storagePoolMount: (id: string) => `/storage/pools/${enc(id)}/mount`,
+  storagePoolUnmount: (id: string) => `/storage/pools/${enc(id)}/unmount`,
+  storagePoolScrub: (id: string) => `/storage/pools/${enc(id)}/scrub`,
+
+  /* 文件：池 + 逻辑路径作为查询参数，避免把宿主机路径拼进 URL */
+  files: (poolId: string, path: string) => {
+    const params = new URLSearchParams({ pool: poolId, path });
+    return `/files?${params.toString()}`;
+  },
+  fileDelete: (poolId: string, path: string) => {
+    const params = new URLSearchParams({ pool: poolId, path });
+    return `/files?${params.toString()}`;
+  },
+  fileMkdir: "/files/mkdir",
+  fileUpload: "/files/upload",
+
+  /* 运行时 */
+  runtime: "/runtime",
+  runtimeInstall: "/runtime/install",
+  runtimeContainers: "/runtime/containers",
+
+  /* 应用 */
+  apps: "/apps",
+  app: (id: string) => `/apps/${enc(id)}`,
+  appInstall: (id: string) => `/apps/${enc(id)}/install`,
+
+  /* 用户 */
+  users: "/users",
+  user: (id: number | string) => `/users/${enc(String(id))}`,
+  groups: "/groups",
+  group: (id: number | string) => `/groups/${enc(String(id))}`,
+} as const;
+
+/** 审计接口的备用路径，空状态里一并展示。 */
+export const AUDIT_PATHS = ["/api/v1/audit/events?limit=", "/api/v1/audit?limit="] as const;

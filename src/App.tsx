@@ -4,38 +4,48 @@ import { UNAUTHORIZED_EVENT, logout, restoreSession } from "./api/client";
 import { describeError } from "./api/messages";
 import type { SessionUser } from "./api/types";
 import { Layout } from "./components/Layout";
+import { ReauthProvider } from "./components/ReauthProvider";
 import { Dashboard } from "./pages/Dashboard";
+import { DockerPage } from "./pages/DockerPage";
+import { FilesPage } from "./pages/FilesPage";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
-import { Placeholder } from "./pages/Placeholder";
-import type { PageKey } from "./routes";
-
-type Route =
-  | { name: "login" }
-  | { name: "page"; page: PageKey }
-  | { name: "not-found"; path: string };
-
-const HASH_ROUTES: Record<string, PageKey> = {
-  "/": "home",
-  "/dashboard": "home",
-  "/files": "files",
-  "/docker": "docker",
-  "/store": "store",
-  "/storage": "storage",
-  "/users": "users",
-  "/settings": "settings",
-};
+import { SettingsPage } from "./pages/SettingsPage";
+import { StorageDetailPage } from "./pages/StorageDetailPage";
+import { StoragePage } from "./pages/StoragePage";
+import { StorePage } from "./pages/StorePage";
+import { UsersPage } from "./pages/UsersPage";
+import {
+  pageOfRoute,
+  parseRoute,
+  titleOfRoute,
+  type AppRoute,
+} from "./routes";
 
 function readHash(): string {
   const raw = window.location.hash.replace(/^#/, "");
   return raw === "" ? "/" : raw;
 }
 
-function parseRoute(path: string): Route {
-  if (path === "/login") return { name: "login" };
-  const page = HASH_ROUTES[path];
-  if (page) return { name: "page", page };
-  return { name: "not-found", path };
+function renderPage(route: AppRoute, user: SessionUser) {
+  switch (route.name) {
+    case "home":
+      return <Dashboard user={user} />;
+    case "storage":
+      return route.poolId ? <StorageDetailPage poolId={route.poolId} /> : <StoragePage />;
+    case "files":
+      return <FilesPage poolId={route.poolId} path={route.path} />;
+    case "docker":
+      return <DockerPage />;
+    case "store":
+      return <StorePage appId={route.appId} />;
+    case "users":
+      return <UsersPage />;
+    case "settings":
+      return <SettingsPage />;
+    default:
+      return null;
+  }
 }
 
 export default function App() {
@@ -134,13 +144,16 @@ export default function App() {
   }
 
   return (
-    <Layout
-      page={route.page}
-      user={user}
-      onLogout={() => void handleLogout()}
-      loggingOut={loggingOut}
-    >
-      {route.page === "home" ? <Dashboard user={user} /> : <Placeholder page={route.page} />}
-    </Layout>
+    <ReauthProvider defaultHostUser={user.username}>
+      <Layout
+        page={pageOfRoute(route) ?? "home"}
+        title={titleOfRoute(route)}
+        user={user}
+        onLogout={() => void handleLogout()}
+        loggingOut={loggingOut}
+      >
+        {renderPage(route, user)}
+      </Layout>
+    </ReauthProvider>
   );
 }
