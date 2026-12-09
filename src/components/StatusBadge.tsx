@@ -17,16 +17,12 @@ const TONE_LABELS: Record<BadgeTone, string> = {
   neutral: "未知",
 };
 
-/** 状态徽标：一个圆点 + 文案，颜色由 tone 决定。 */
+/** 状态徽标：圆点 + 文案。 */
 export function StatusBadge({ tone, children, pulse = false, title }: StatusBadgeProps) {
   return (
-    <span
-      className={`badge badge--${tone}`}
-      title={title ?? TONE_LABELS[tone]}
-      role="status"
-    >
+    <span className={`badge badge--${tone}`} title={title ?? TONE_LABELS[tone]} role="status">
       <span className={`badge__dot${pulse ? " badge__dot--pulse" : ""}`} aria-hidden="true" />
-      <span className="badge__text">{children}</span>
+      {children}
     </span>
   );
 }

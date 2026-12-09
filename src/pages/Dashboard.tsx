@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 
 import { getHealth, getSystemInfo, isApiError } from "../api/client";
 import type { Health, SessionUser, SystemInfo } from "../api/types";
@@ -18,73 +17,49 @@ function errorMessage(error: unknown): string {
   return "加载失败";
 }
 
-interface MetricProps {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  wide?: boolean;
-}
-
-function Metric({ label, value, hint, wide = false }: MetricProps) {
-  return (
-    <section className={`metric${wide ? " metric--wide" : ""}`}>
-      <h2 className="metric__label">{label}</h2>
-      <div className="metric__value">{value}</div>
-      {hint ? <p className="metric__hint">{hint}</p> : null}
-    </section>
-  );
-}
-
-function HelperBanner({
-  health,
-  info,
-}: {
-  health?: Health;
-  info?: SystemInfo;
-}) {
+function HelperBanner({ health, info }: { health?: Health; info?: SystemInfo }) {
   const reachable = health?.helper?.reachable ?? info?.helper_privileged ?? null;
 
   if (reachable === false) {
-    const reason = health?.helper?.message;
     return (
-      <div className="banner banner--error" role="alert">
-        <span className="banner__icon" aria-hidden="true">
-          !
-        </span>
-        <div>
-          <strong>Root Helper 不可达</strong>
-          <p>
-            依赖特权侧的操作已全部暂停（存储池创建/挂载、文件访问、应用安装等）。
-            只读信息仍由 Core 提供。请检查 <code>ovonas-helper.socket</code> 是否已启动、
-            <code>/run/ovonas/helper.sock</code> 权限是否为 <code>nas:nas 0600</code>，以及
-            <code>config.toml</code> 中 <code>helper.core_uid</code> 是否等于 <code>nas</code> 的
-            UID。
-          </p>
-          {reason ? <p className="banner__detail">Helper 返回：{reason}</p> : null}
-        </div>
+      <div className="alert alert--error" role="alert">
+        <strong>Root Helper 不可达</strong>
+        <p>
+          依赖特权侧的操作已全部暂停（存储池、文件访问、应用安装等）。请检查
+          <code>ovonas-helper.socket</code> 与 <code>/run/ovonas/helper.sock</code> 权限，
+          以及 <code>helper.core_uid</code> 是否等于 <code>nas</code> 的 UID。
+        </p>
+        {health?.helper?.message ? <p className="mono">{health.helper.message}</p> : null}
       </div>
     );
   }
 
   if (info && !info.helper_privileged) {
     return (
-      <div className="banner banner--warn" role="alert">
-        <span className="banner__icon" aria-hidden="true">
-          !
-        </span>
-        <div>
-          <strong>Helper 未以 root 运行</strong>
-          <p>
-            系统信息可以读取，但任何特权操作都会被拒绝。请用
-            <code>systemctl show ovonas-helper.service -p User -p ExecStart</code>
-            检查进程身份，或确认 unit 没有被 drop-in 改成非 root。
-          </p>
-        </div>
+      <div className="alert alert--warn" role="status">
+        <strong>Helper 未以 root 运行</strong>
+        <p>
+          系统信息仍可读取，但特权操作会被拒绝。当前是开发模式（
+          <code>allow_non_root</code>），生产环境请用 systemd 以 root 启动 Helper。
+        </p>
       </div>
     );
   }
 
   return null;
+}
+
+function Skeleton() {
+  return (
+    <div className="stack" aria-hidden="true">
+      <div className="card skeleton skeleton--hero" />
+      <div className="stat-row">
+        {[0, 1, 2].map((index) => (
+          <div className="card skeleton skeleton--stat" key={index} />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function Dashboard({ user }: DashboardProps) {
@@ -104,58 +79,94 @@ export function Dashboard({ user }: DashboardProps) {
 
   const info = infoQuery.data;
   const health = healthQuery.data;
-  const loading = infoQuery.isPending;
   const failed = infoQuery.isError && !info;
   const refreshing = healthQuery.isFetching || infoQuery.isFetching;
-
   const updatedAt = Math.max(healthQuery.dataUpdatedAt, infoQuery.dataUpdatedAt);
 
-  function refresh() {
+  const refresh = () => {
     void healthQuery.refetch();
     void infoQuery.refetch();
-  }
+  };
 
   const coreTone = health ? (health.status === "ok" ? "ok" : "warn") : "neutral";
-  const coreLabel = health
-    ? health.status === "ok"
-      ? "Core 正常"
-      : "Core 降级"
-    : "Core 状态未知";
+  const coreLabel = health ? (health.status === "ok" ? "Core 正常" : "Core 降级") : "Core 未知";
 
   const helperReachable = health?.helper?.reachable ?? info?.helper_privileged;
-  const helperTone =
-    helperReachable === undefined ? "neutral" : helperReachable ? "ok" : "error";
+  const helperTone = helperReachable === undefined ? "neutral" : helperReachable ? "ok" : "error";
   const helperLabel =
     helperReachable === undefined
       ? "Helper 未知"
       : helperReachable
-        ? "Helper 已就绪"
+        ? "Helper 就绪"
         : "Helper 不可达";
 
-  const memoryUsedKib = info
-    ? Math.max(0, info.memory_total_kib - info.memory_available_kib)
-    : 0;
-  const memoryPercent = info
-    ? formatPercent(memoryUsedKib, info.memory_total_kib)
-    : 0;
+  const memoryUsedKib = info ? Math.max(0, info.memory_total_kib - info.memory_available_kib) : 0;
+  const memoryPercent = info ? formatPercent(memoryUsedKib, info.memory_total_kib) : 0;
+
+  if (!info && infoQuery.isPending) {
+    return <Skeleton />;
+  }
+
+  if (failed) {
+    return (
+      <div className="stack">
+        <div className="alert alert--error" role="alert">
+          <strong>无法读取系统信息</strong>
+          <p>{errorMessage(infoQuery.error)}</p>
+          <p className="muted">
+            常见原因：Core 尚未启动、Helper 未就绪、反向代理拦截了 <code>/api</code>。
+          </p>
+          <button type="button" className="button button--solid" onClick={refresh}>
+            重试
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!info) return null;
 
   return (
-    <div className="page">
-      <header className="page__header">
+    <div className="stack">
+      <HelperBanner health={health} info={info} />
+
+      {healthQuery.isError ? (
+        <div className="alert alert--warn" role="status">
+          健康检查失败：{errorMessage(healthQuery.error)}，以下数据为上次结果。
+        </div>
+      ) : null}
+
+      <section className="card card--hero">
         <div>
-          <p className="page__eyebrow">系统概览</p>
-          <h1 className="page__title">{info ? info.hostname : "正在连接 Core…"}</h1>
-          <p className="page__subtitle">
-            你好，{user.username}。数据每 {POLL_MS / 1000} 秒自动刷新
-            {updatedAt > 0
-              ? ` · 最后更新 ${new Date(updatedAt).toLocaleTimeString("zh-CN", {
-                  hour12: false,
-                })}`
-              : ""}
+          <p className="eyebrow">系统概览</p>
+          <h2 className="hero__host">{info.hostname}</h2>
+          <p className="hero__meta">
+            {info.os_name}
+            {info.os_version !== "unknown" ? ` ${info.os_version}` : ""} · {info.kernel} ·{" "}
+            {info.arch}
           </p>
         </div>
-        <div className="page__actions">
-          <div className="page__badges">
+        <div className="hero__aside">
+          <p className="muted">
+            {updatedAt > 0
+              ? `更新于 ${new Date(updatedAt).toLocaleTimeString("zh-CN", { hour12: false })}`
+              : "等待数据"}
+          </p>
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={refresh}
+            disabled={refreshing}
+          >
+            {refreshing ? "刷新中…" : "立即刷新"}
+          </button>
+        </div>
+      </section>
+
+      <div className="stat-row">
+        <article className="card stat">
+          <p className="card__label">系统状态</p>
+          <div className="badge-row">
             <StatusBadge tone={coreTone} pulse={health?.status === "ok"}>
               {coreLabel}
             </StatusBadge>
@@ -163,111 +174,93 @@ export function Dashboard({ user }: DashboardProps) {
               {helperLabel}
             </StatusBadge>
           </div>
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={refresh}
-            disabled={refreshing}
-          >
-            {refreshing ? "刷新中…" : "立即刷新"}
-          </button>
-        </div>
-      </header>
-
-      <HelperBanner health={health} info={info} />
-
-      {healthQuery.isError && info ? (
-        <div className="notice notice--warn" role="status">
-          <span className="notice__code">health</span>
-          <span>健康检查失败：{errorMessage(healthQuery.error)}，系统信息仍为上次结果。</span>
-        </div>
-      ) : null}
-
-      {failed ? (
-        <div className="panel panel--error">
-          <h2>无法读取系统信息</h2>
-          <p>{errorMessage(infoQuery.error)}</p>
           <p className="muted">
-            常见原因：Core 尚未启动、Helper 未就绪、反向代理拦截了 <code>/api</code>。
+            ovoNAS {info.ovonas_version}
+            {health ? ` · 运行 ${formatUptime(health.uptime_secs ?? 0)}` : ""}
           </p>
-          <button type="button" className="button button--primary" onClick={refresh}>
-            重试
-          </button>
-        </div>
-      ) : null}
+        </article>
 
-      {loading && !failed ? (
-        <div className="metrics" aria-hidden="true">
-          {Array.from({ length: 6 }, (_, index) => (
-            <div className="metric metric--skeleton" key={index}>
-              <span className="skeleton skeleton--label" />
-              <span className="skeleton skeleton--value" />
+        <article className="card stat">
+          <p className="card__label">运行时间</p>
+          <p className="stat__value">{formatUptime(info.uptime_secs)}</p>
+          <p className="muted">自内核启动</p>
+        </article>
+
+        <article className="card stat">
+          <p className="card__label">平均负载</p>
+          <p className="stat__value">{formatLoad(info.load_average)}</p>
+          <p className="muted">1 分钟 / 5 分钟 / 15 分钟</p>
+        </article>
+      </div>
+
+      <div className="grid-2">
+        <section className="card">
+          <div className="card__head">
+            <h2 className="card__title">系统信息</h2>
+          </div>
+          <dl className="kv">
+            <div>
+              <dt>主机名</dt>
+              <dd>{info.hostname}</dd>
             </div>
-          ))}
-        </div>
-      ) : null}
+            <div>
+              <dt>操作系统</dt>
+              <dd>{info.os_name}</dd>
+            </div>
+            <div>
+              <dt>内核</dt>
+              <dd className="mono">{info.kernel}</dd>
+            </div>
+            <div>
+              <dt>架构</dt>
+              <dd>{info.arch}</dd>
+            </div>
+            <div>
+              <dt>CPU 核心</dt>
+              <dd>{info.cpu_count} 核</dd>
+            </div>
+            <div>
+              <dt>登录用户</dt>
+              <dd>{user.username}</dd>
+            </div>
+          </dl>
+        </section>
 
-      {info ? (
-        <>
-          <div className="metrics">
-            <Metric label="主机名" value={info.hostname} hint={info.os_name} />
-            <Metric
-              label="操作系统"
-              value={info.os_name}
-              hint={info.os_version !== "unknown" ? info.os_version : "版本未知"}
-            />
-            <Metric label="内核" value={info.kernel} hint={`${info.arch} 架构`} />
-            <Metric label="CPU 核心" value={`${info.cpu_count} 核`} hint="逻辑核心数" />
-            <Metric
-              label="平均负载"
-              value={formatLoad(info.load_average)}
-              hint="1 分钟 / 5 分钟 / 15 分钟"
-            />
-            <Metric label="运行时间" value={formatUptime(info.uptime_secs)} hint="自内核启动起" />
-            <Metric
-              label="ovoNAS 版本"
-              value={info.ovonas_version}
-              hint={health ? `Core ${health.version}` : "Core 版本未知"}
-            />
-            <Metric
-              label="Helper 特权"
-              value={
-                <StatusBadge tone={info.helper_privileged ? "ok" : "error"}>
-                  {info.helper_privileged ? "已就绪" : "未就绪"}
-                </StatusBadge>
-              }
-              hint={info.helper_privileged ? "以 root 运行" : "特权操作被禁用"}
+        <section className="card">
+          <div className="card__head">
+            <h2 className="card__title">内存</h2>
+            <span className="muted">{memoryPercent.toFixed(0)}%</span>
+          </div>
+          <p className="stat__value">{formatKib(memoryUsedKib)}</p>
+          <p className="muted">已用 / 总计 {formatKib(info.memory_total_kib)}</p>
+          <div
+            className="meter"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(memoryPercent)}
+            aria-label="内存使用率"
+          >
+            <span
+              className={memoryPercent >= 90 ? "meter__fill meter__fill--high" : "meter__fill"}
+              style={{ width: `${memoryPercent}%` }}
             />
           </div>
+          <p className="muted">可用 {formatKib(info.memory_available_kib)}</p>
 
-          <section className="panel panel--memory">
-            <div className="memory__head">
-              <h2>内存</h2>
-              <span className="memory__usage">
-                {formatKib(memoryUsedKib)} / {formatKib(info.memory_total_kib)}
-                <span className="muted"> · {memoryPercent.toFixed(0)}% 已用</span>
-              </span>
-            </div>
-            <div
-              className="memory__bar"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(memoryPercent)}
-              aria-label="内存使用率"
-            >
-              <span
-                className={memoryPercent >= 90 ? "memory__fill memory__fill--high" : "memory__fill"}
-                style={{ width: `${memoryPercent}%` }}
-              />
-            </div>
-            <p className="muted memory__hint">
-              可用 {formatKib(info.memory_available_kib)} · 总计{" "}
-              {formatKib(info.memory_total_kib)}
-            </p>
-          </section>
-        </>
-      ) : null}
+          <div className="divider" />
+
+          <div className="card__head">
+            <h2 className="card__title">Helper</h2>
+            <StatusBadge tone={helperTone}>{helperLabel}</StatusBadge>
+          </div>
+          <p className="muted">
+            {info.helper_privileged
+              ? "以 root 运行，可执行挂载、设备与文件权限操作。"
+              : "以非 root 运行（开发模式），特权操作会被拒绝。"}
+          </p>
+        </section>
+      </div>
     </div>
   );
 }

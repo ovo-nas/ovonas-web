@@ -7,11 +7,24 @@ import { Layout } from "./components/Layout";
 import { Dashboard } from "./pages/Dashboard";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
+import { Placeholder } from "./pages/Placeholder";
+import type { PageKey } from "./routes";
 
 type Route =
   | { name: "login" }
-  | { name: "dashboard" }
+  | { name: "page"; page: PageKey }
   | { name: "not-found"; path: string };
+
+const HASH_ROUTES: Record<string, PageKey> = {
+  "/": "home",
+  "/dashboard": "home",
+  "/files": "files",
+  "/docker": "docker",
+  "/store": "store",
+  "/storage": "storage",
+  "/users": "users",
+  "/settings": "settings",
+};
 
 function readHash(): string {
   const raw = window.location.hash.replace(/^#/, "");
@@ -19,17 +32,12 @@ function readHash(): string {
 }
 
 function parseRoute(path: string): Route {
-  if (path === "/" || path === "/dashboard") return { name: "dashboard" };
   if (path === "/login") return { name: "login" };
+  const page = HASH_ROUTES[path];
+  if (page) return { name: "page", page };
   return { name: "not-found", path };
 }
 
-/**
- * 极简 hash 路由：`#/login`、`#/dashboard`，其余落到 404。
- *
- * 不引入 react-router：P0 只有两个页面，hash 路由不依赖服务端 rewrite，
- * 静态文件直接由 Core 托管即可。
- */
 export default function App() {
   const [path, setPath] = useState<string>(() => readHash());
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -43,7 +51,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  // 页面刷新后 Cookie 仍在，但内存里的 CSRF token 丢了：向 Core 重新取一次。
+  // 刷新页面后 Cookie 仍在，但内存里的 CSRF token 丢了：向 Core 重新取一次。
   useEffect(() => {
     let cancelled = false;
     restoreSession()
@@ -74,7 +82,6 @@ export default function App() {
 
   const route = parseRoute(path);
 
-  // 未登录只能看到登录页；已登录时登录页自动跳回概览。
   useEffect(() => {
     if (booting) return;
     if (!user && route.name !== "login") {
@@ -107,9 +114,9 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="boot-screen" role="status" aria-live="polite">
-        <span className="boot-screen__ring" aria-hidden="true" />
-        <p>正在连接 ovoNAS Core…</p>
+      <div className="boot" role="status" aria-live="polite">
+        <span className="boot__dot" aria-hidden="true" />
+        正在连接 ovoNAS Core…
       </div>
     );
   }
@@ -122,9 +129,18 @@ export default function App() {
     return <NotFound path={route.path} />;
   }
 
+  if (route.name === "login") {
+    return null;
+  }
+
   return (
-    <Layout user={user} onLogout={() => void handleLogout()} loggingOut={loggingOut}>
-      <Dashboard user={user} />
+    <Layout
+      page={route.page}
+      user={user}
+      onLogout={() => void handleLogout()}
+      loggingOut={loggingOut}
+    >
+      {route.page === "home" ? <Dashboard user={user} /> : <Placeholder page={route.page} />}
     </Layout>
   );
 }
