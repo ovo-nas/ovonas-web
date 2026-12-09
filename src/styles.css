@@ -1802,3 +1802,310 @@ select.input {
     padding: 9px 10px;
   }
 }
+
+/* ================================================================
+ * 存储：创建向导、设备擦除、任务进度
+ *
+ * 仍然只有层级：边框、留白、反相面；无渐变、无阴影堆叠。
+ * ================================================================ */
+
+/* ---------- 步骤条 ---------- */
+
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizard-step {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.wizard-step--active {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wizard-step--done {
+  color: var(--ink);
+}
+
+.wizard-step__button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.wizard-step__button:not(:disabled) {
+  cursor: pointer;
+}
+
+.wizard-step__button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.wizard-step__index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wizard-step--active .wizard-step__index {
+  border-color: var(--invert-bg);
+  background: var(--invert-bg);
+  color: var(--invert-fg);
+}
+
+.wizard-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- 选项卡片 ---------- */
+
+.field-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.field-error {
+  color: var(--error);
+  font-size: 12.5px;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--hover);
+}
+
+.choice--active {
+  border-color: var(--ink);
+  background: var(--hover);
+}
+
+.choice__title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.choice__note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* ---------- 设备选择 ---------- */
+
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 440px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.device-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.device-option:hover {
+  background: var(--hover);
+}
+
+.device-option--selected {
+  border-color: var(--ink);
+}
+
+.device-option--disabled,
+.device-option--disabled:hover {
+  background: var(--panel);
+  cursor: default;
+  opacity: 0.7;
+}
+
+.device-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--invert-bg);
+}
+
+.device-option__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.device-option__title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 500;
+}
+
+.device-option__meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.device-option__lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ---------- 计划预览 ---------- */
+
+.plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-list li {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--rail);
+}
+
+.plan-list__title {
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+
+.plan-list pre {
+  margin: 0;
+}
+
+.issue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.alert .issue-list {
+  margin: 6px 0 0;
+}
+
+/* ---------- 任务进度 ---------- */
+
+.task-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.task-progress__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.task-progress__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.task-progress__percent {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-progress .meter {
+  margin: 0;
+}
+
+.task-progress .kv {
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .choice-grid,
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .wizard-step__button {
+    height: 32px;
+  }
+}

@@ -4,6 +4,7 @@ import type {
   PoolStatus,
   SmartHealth,
 } from "../api/endpoints";
+import type { TaskStatus } from "../api/types";
 
 export function poolStatusTone(status: PoolStatus): BadgeTone {
   switch (status) {
@@ -131,4 +132,47 @@ export function containerLabel(state: string): string {
     default:
       return state || "未知";
   }
+}
+
+export function taskStatusTone(status: TaskStatus): BadgeTone {
+  switch (status) {
+    case "succeeded":
+      return "ok";
+    case "running":
+    case "interrupted":
+      return "warn";
+    case "failed":
+      return "error";
+    default:
+      return "neutral";
+  }
+}
+
+export function taskStatusLabel(status: TaskStatus): string {
+  switch (status) {
+    case "queued":
+      return "排队中";
+    case "running":
+      return "执行中";
+    case "succeeded":
+      return "已完成";
+    case "failed":
+      return "失败";
+    case "interrupted":
+      return "已中断";
+    case "cancelled":
+      return "已取消";
+    default:
+      return String(status);
+  }
+}
+
+/** 任务终态：轮询到此为止。 */
+export function isTerminalTask(status: TaskStatus): boolean {
+  return (
+    status === "succeeded" ||
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "cancelled"
+  );
 }

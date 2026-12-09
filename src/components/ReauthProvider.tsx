@@ -22,7 +22,12 @@ export interface ReauthOptions {
   /** 展示给用户的操作摘要。 */
   summary: ReactNode;
   /** 参与摘要计算的数据，调用方传入即可（不会上传原文）。 */
-  digest: unknown;
+  digest?: unknown;
+  /**
+   * 已有的操作摘要（例如 `POST /storage/pools/plan` 返回的 `operation_digest`）。
+   * 提供时原样发送，调用方的业务请求必须回传同一个值。
+   */
+  operationDigest?: string;
 }
 
 interface PendingReauth {
@@ -60,8 +65,7 @@ function fnv1a(text: string, seed: number): string {
 }
 
 /** SHA-256；非安全上下文（极少数开发场景）回退到确定性 FNV 拼接。 */
-async function operationDigest(value: unknown): Promise<string> {
-  const text = JSON.stringify(value);
+async function hashText(text: string): Promise<string> {
   try {
     const bytes = new TextEncoder().encode(text);
     const buffer = await crypto.subtle.digest("SHA-256", bytes);
@@ -75,6 +79,16 @@ async function operationDigest(value: unknown): Promise<string> {
     }
     return digest;
   }
+}
+
+/**
+ * 计算重新认证摘要。
+ *
+ * 重新认证弹窗与调用方必须用同一个函数，否则 ticket 绑定的摘要与业务请求
+ * 回传的 `operation_digest` 不一致（后端会拒绝）。
+ */
+export function reauthDigest(op: string, target: string, detail: unknown): Promise<string> {
+  return hashText(JSON.stringify({ op, target, detail }));
 }
 
 /**
@@ -152,11 +166,9 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
       setSubmitting(true);
       setError(null);
       try {
-        const digest = await operationDigest({
-          op: pending.options.op,
-          target: pending.options.target,
-          detail: pending.options.digest,
-        });
+        const digest =
+          pending.options.operationDigest ??
+          (await reauthDigest(pending.options.op, pending.options.target, pending.options.digest));
         const result = await reauth({
           admin_user: hostUser,
           password,

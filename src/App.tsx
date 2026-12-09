@@ -12,6 +12,7 @@ import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StorageDetailPage } from "./pages/StorageDetailPage";
+import { StorageNewPage } from "./pages/StorageNewPage";
 import { StoragePage } from "./pages/StoragePage";
 import { StorePage } from "./pages/StorePage";
 import { UsersPage } from "./pages/UsersPage";
@@ -32,7 +33,13 @@ function renderPage(route: AppRoute, user: SessionUser) {
     case "home":
       return <Dashboard user={user} />;
     case "storage":
-      return route.poolId ? <StorageDetailPage poolId={route.poolId} /> : <StoragePage />;
+      return route.poolId ? (
+        <StorageDetailPage poolId={route.poolId} taskId={route.taskId} />
+      ) : (
+        <StoragePage taskId={route.taskId} />
+      );
+    case "storage-new":
+      return <StorageNewPage taskId={route.taskId} />;
     case "files":
       return <FilesPage poolId={route.poolId} path={route.path} />;
     case "docker":

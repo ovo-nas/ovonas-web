@@ -143,6 +143,82 @@ export interface StoragePoolDetail extends Omit<StoragePool, "members"> {
 export type PoolAction = "mount" | "unmount" | "scrub";
 
 /* ------------------------------------------------------------------ *
+ * 存储池创建计划与危险操作（与后端固定契约）
+ *
+ * POST /storage/pools/plan  body 见 [`PoolPlanRequest`]
+ *   → { plan, target, operation_digest, warnings, blockers }
+ * POST /storage/pools       body 见 [`CreatePoolRequest`] → { task_id }
+ * POST /storage/pools/{id}/destroy → { task_id }
+ * DELETE /storage/pools/{id}       → 只删除 ovoNAS 管理记录，不动数据
+ * POST /storage/devices/{stable_id}/wipe body 见 [`WipeDeviceRequest`]
+ * ------------------------------------------------------------------ */
+
+/** `POST /storage/pools/plan` 请求体。 */
+export interface PoolPlanRequest {
+  name: string;
+  filesystem: FilesystemKind;
+  /** 设备稳定标识；禁止 `/dev/sdX`。 */
+  devices: string[];
+  mount_path: string;
+  /** Btrfs Data profile：single / raid0 / raid1 / raid1c3 / raid1c4 / raid10。 */
+  data_profile?: string;
+  /** Btrfs Metadata profile；可选值同 Data。 */
+  metadata_profile?: string;
+}
+
+/** 计划里的告警 / 阻断项；后端可能只给字符串，客户端统一归一化。 */
+export interface PlanIssue {
+  code?: string;
+  message: string;
+  detail?: string | null;
+  /** 相关设备稳定标识（若后端提供）。 */
+  device?: string | null;
+}
+
+/** 计划步骤；字段名未完全定稿，界面按 title/command/description 兼容读取。 */
+export interface PlanStep {
+  title?: string | null;
+  label?: string | null;
+  command?: string | null;
+  description?: string | null;
+  detail?: string | null;
+}
+
+/** `POST /storage/pools/plan` 响应。`plan` 形状由后端定义，界面做兼容渲染。 */
+export interface PoolPlanResponse {
+  plan: unknown;
+  /** 重新认证使用的稳定目标（由后端给出，不能用前端拼的路径）。 */
+  target: string;
+  /** 计划摘要；创建请求必须原样回传，防止"授权 A 执行 B"。 */
+  operation_digest: string;
+  warnings: PlanIssue[];
+  blockers: PlanIssue[];
+}
+
+/** `POST /storage/pools` 请求体：计划参数 + 授权票据。 */
+export interface CreatePoolRequest extends PoolPlanRequest {
+  ticket: string;
+  operation_digest: string;
+}
+
+/** `POST /storage/pools/{id}/destroy` 请求体。 */
+export interface DestroyPoolRequest {
+  ticket: string;
+  /** 与重新认证时提交的摘要一致。 */
+  operation_digest?: string;
+}
+
+/** 磁盘擦除级别：只擦签名，或整盘写零。 */
+export type WipeLevel = "signatures" | "full_zero";
+
+/** `POST /storage/devices/{stable_id}/wipe` 请求体。 */
+export interface WipeDeviceRequest {
+  level: WipeLevel;
+  ticket: string;
+  operation_digest: string;
+}
+
+/* ------------------------------------------------------------------ *
  * 文件（§5 / §21.2）
  * ------------------------------------------------------------------ */
 
@@ -454,6 +530,9 @@ export const ENDPOINTS = {
   storagePoolMount: (id: string) => `/storage/pools/${enc(id)}/mount`,
   storagePoolUnmount: (id: string) => `/storage/pools/${enc(id)}/unmount`,
   storagePoolScrub: (id: string) => `/storage/pools/${enc(id)}/scrub`,
+  storagePoolDestroy: (id: string) => `/storage/pools/${enc(id)}/destroy`,
+  storagePoolsPlan: "/storage/pools/plan",
+  storageDeviceWipe: (stableId: string) => `/storage/devices/${enc(stableId)}/wipe`,
 
   /* 文件：以池为根，逻辑路径作为查询参数，避免把宿主机路径拼进 URL */
   files: (poolId: string, path: string) =>

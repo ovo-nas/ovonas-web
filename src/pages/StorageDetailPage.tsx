@@ -1,12 +1,15 @@
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
 import {
   ApiError,
+  deleteStoragePoolRecord,
+  destroyStoragePool,
   getStoragePool,
   isEndpointMissing,
   listStoragePools,
   runPoolAction,
+  taskIdOf,
 } from "../api/client";
 import {
   ENDPOINTS,
@@ -14,22 +17,32 @@ import {
   type PoolMember,
   type StoragePool,
 } from "../api/endpoints";
+import type { Task } from "../api/types";
 import { Icon } from "../components/Icon";
+import { ConfirmDialog } from "../components/Modal";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import {
+  EmptyPanel,
   ErrorPanel,
   PendingPanel,
   TableSkeleton,
 } from "../components/PageState";
-import { useReauth } from "../components/ReauthProvider";
+import {
+  reauthDigest,
+  useReauth,
+} from "../components/ReauthProvider";
 import { StatusBadge } from "../components/StatusBadge";
+import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes, formatDateTime, formatPercent } from "../lib/format";
 import { capacityPercent, memberId, memberObject } from "../lib/storage";
 import { poolStatusLabel, poolStatusTone, smartLabel, smartTone } from "../lib/status";
+import { navigate, storageHash } from "../routes";
 
 interface StorageDetailPageProps {
   poolId: string;
+  /** 来自 `#/storage/<id>?task=<task-id>`；刷新后继续显示任务进度。 */
+  taskId: string | null;
 }
 
 const ACTION_LABELS: Record<PoolAction, string> = {
@@ -59,10 +72,25 @@ function memberRows(pool: StoragePool): PoolMember[] {
   return pool.members.map((member) => memberObject(member) ?? { id: memberId(member) });
 }
 
-export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
+export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const { requestReauth } = useReauth();
   const [busy, setBusy] = useState<PoolAction | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(taskId);
+
+  const [destroyOpen, setDestroyOpen] = useState(false);
+  const [destroyName, setDestroyName] = useState("");
+  const [destroyBusy, setDestroyBusy] = useState(false);
+  const [destroyError, setDestroyError] = useState<string | null>(null);
+
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [recordBusy, setRecordBusy] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+
+  // 地址栏里的 task 参数是唯一事实来源：前进/后退、刷新都能恢复。
+  useEffect(() => {
+    setActiveTaskId(taskId);
+  }, [taskId]);
 
   const detailQuery = useQuery({
     queryKey: ["storage", "pool", poolId],
@@ -75,12 +103,58 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
 
+  const refreshAll = useCallback(() => {
+    void detailQuery.refetch();
+    void poolsQuery.refetch();
+  }, [detailQuery.refetch, poolsQuery.refetch]);
+
+  const handleTaskSettled = useCallback(
+    (_task: Task) => {
+      refreshAll();
+    },
+    [refreshAll],
+  );
+
+  // 池记录可能已被销毁任务删除，但任务本身还需要能继续查看。
+  const orphanTaskCard = activeTaskId ? (
+    <section className="card">
+      <div className="card__head">
+        <div>
+          <h2 className="card__title">任务进度</h2>
+          <p className="card__hint">存储池详情暂不可用，任务仍在后台执行。</p>
+        </div>
+        <a className="text-link" href={storageHash()}>
+          <Icon name="close" size={14} /> 收起
+        </a>
+      </div>
+      <TaskProgress taskId={activeTaskId} onSettled={handleTaskSettled} />
+    </section>
+  ) : null;
+
   const fallback = poolsQuery.data?.find((pool) => pool.id === poolId);
   const pool: StoragePool | undefined = detailQuery.data ?? fallback;
   const detailMissing = isEndpointMissing(detailQuery.error);
   const loading =
     (!pool && detailQuery.isPending) ||
     (!pool && !detailQuery.isError && poolsQuery.isPending);
+
+  if (deleted) {
+    return (
+      <div className="stack">
+        <PageHeader back={{ href: storageHash(), label: "返回存储" }} title="存储池" />
+        <EmptyPanel
+          icon="database"
+          title="管理记录已删除"
+          description="ovoNAS 已不再管理这个存储池。磁盘上的分区、文件系统与文件没有任何改动；如需再次管理，需要重新导入。"
+          action={
+            <a className="button button--outline" href={storageHash()}>
+              返回存储列表
+            </a>
+          }
+        />
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -102,11 +176,9 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
             method="GET"
             path={ENDPOINTS.storagePool(poolId)}
             description="详情接口需要返回成员设备、Data/Metadata profile 与容量。"
-            onRetry={() => {
-              void detailQuery.refetch();
-              void poolsQuery.refetch();
-            }}
+            onRetry={refreshAll}
           />
+          {orphanTaskCard}
         </div>
       );
     }
@@ -118,8 +190,9 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
           error={detailQuery.error ?? new Error("池列表中找不到这个存储池")}
           title="无法打开存储池"
           hint="它可能已被删除，或列表与详情接口返回的 id 不一致。"
-          onRetry={() => void detailQuery.refetch()}
+          onRetry={refreshAll}
         />
+        {orphanTaskCard}
       </div>
     );
   }
@@ -128,6 +201,11 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
   const percent = capacityPercent(pool);
   const unmounted = pool.status === "unmounted";
   const isBtrfs = pool.filesystem === "btrfs";
+
+  const showTask = (nextTaskId: string) => {
+    setActiveTaskId(nextTaskId);
+    navigate(storageHash(pool.id, nextTaskId));
+  };
 
   const runAction = async (action: PoolAction) => {
     const label = ACTION_LABELS[action];
@@ -154,19 +232,17 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
       if (!authorized) return;
 
       const result = await runPoolAction(pool.id, action);
-      setNotice({
-        tone: "ok",
-        title: `${label}请求已提交`,
-        message: result.task_id ? (
-          <>
-            任务 <code>{result.task_id}</code> 已进入队列，状态由 Task Manager 推进。
-          </>
-        ) : (
-          "任务已进入队列。"
-        ),
-      });
-      void detailQuery.refetch();
-      void poolsQuery.refetch();
+      const nextTaskId = taskIdOf(result);
+      if (nextTaskId) {
+        showTask(nextTaskId);
+      } else {
+        setNotice({
+          tone: "ok",
+          title: `${label}请求已提交`,
+          message: "Core 没有返回 task_id；请刷新确认最终状态。",
+        });
+        refreshAll();
+      }
     } catch (error) {
       if (isEndpointMissing(error)) {
         setNotice({
@@ -193,6 +269,118 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
       }
     } finally {
       setBusy(null);
+    }
+  };
+
+  const openDestroy = () => {
+    setDestroyName("");
+    setDestroyError(null);
+    setDestroyOpen(true);
+  };
+
+  const handleDestroy = async () => {
+    if (destroyBusy) return;
+    if (destroyName.trim() !== pool.name) {
+      setDestroyError(`请输入完整的池名「${pool.name}」以确认`);
+      return;
+    }
+
+    setDestroyBusy(true);
+    setDestroyError(null);
+    setNotice(null);
+    try {
+      const detail = {
+        action: "destroy",
+        pool_id: pool.id,
+        fs_uuid: pool.fs_uuid,
+        mount_path: pool.mount_path,
+        members: pool.members.map(memberId),
+      };
+      const digest = await reauthDigest("storage.pool.destroy", pool.fs_uuid, detail);
+      const authorized = await requestReauth({
+        op: "storage.pool.destroy",
+        target: pool.fs_uuid,
+        actionLabel: `销毁存储池「${pool.name}」`,
+        summary: (
+          <>
+            {pool.filesystem} · {pool.mount_path} · {pool.members.length} 台成员
+          </>
+        ),
+        digest: detail,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+
+      const result = await destroyStoragePool(pool.id, {
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      const nextTaskId = taskIdOf(result);
+      setDestroyOpen(false);
+      if (nextTaskId) {
+        showTask(nextTaskId);
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "销毁请求已提交",
+          message: "Core 没有返回 task_id；请刷新确认池状态。",
+        });
+        refreshAll();
+      }
+    } catch (error) {
+      if (isEndpointMissing(error)) {
+        setDestroyOpen(false);
+        setNotice({
+          tone: "pending",
+          title: "后端未实现",
+          message: "重新认证已通过，但销毁接口尚未提供。",
+          method: "POST",
+          path: ENDPOINTS.storagePoolDestroy(pool.id),
+        });
+      } else if (error instanceof ApiError) {
+        setDestroyError(`${error.message}（${error.code}）`);
+      } else {
+        setDestroyError("销毁失败，请稍后重试");
+      }
+    } finally {
+      setDestroyBusy(false);
+    }
+  };
+
+  const handleDeleteRecord = async () => {
+    if (recordBusy) return;
+    setRecordBusy(true);
+    setNotice(null);
+    try {
+      await deleteStoragePoolRecord(pool.id);
+      setRecordOpen(false);
+      setDeleted(true);
+      void poolsQuery.refetch();
+    } catch (error) {
+      setRecordOpen(false);
+      if (isEndpointMissing(error)) {
+        setNotice({
+          tone: "pending",
+          title: "后端未实现",
+          message: "删除管理记录接口尚未提供。",
+          method: "DELETE",
+          path: ENDPOINTS.storagePool(pool.id),
+        });
+      } else if (error instanceof ApiError) {
+        setNotice({
+          tone: "error",
+          title: "删除管理记录失败",
+          message: (
+            <>
+              {error.message} <span className="mono">({error.code})</span>
+            </>
+          ),
+        });
+      } else {
+        setNotice({ tone: "error", title: "删除管理记录失败", message: "发生未知错误" });
+      }
+    } finally {
+      setRecordBusy(false);
     }
   };
 
@@ -276,7 +464,9 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
         <div className="card__head">
           <div>
             <h2 className="card__title">操作</h2>
-            <p className="card__hint">每个操作都会先要求重新认证；删除与销毁是不同操作，本页不提供。</p>
+            <p className="card__hint">
+              每个操作都会先要求宿主机密码；销毁与删除管理记录是两件不同的事。
+            </p>
           </div>
         </div>
         <div className="button-row">
@@ -307,14 +497,50 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
           >
             <Icon name="check" size={16} /> Scrub
           </button>
+          <button
+            type="button"
+            className="button button--danger"
+            onClick={openDestroy}
+            disabled={busy !== null}
+            title="销毁文件系统与成员分区（数据不可恢复）"
+          >
+            <Icon name="trash" size={16} /> 销毁
+          </button>
+          <button
+            type="button"
+            className="button button--danger"
+            onClick={() => setRecordOpen(true)}
+            disabled={busy !== null}
+            title="只删除 ovoNAS 管理记录，不格式化、不卸载、不动数据"
+          >
+            删除管理记录
+          </button>
           {busy ? <span className="muted">正在处理 {ACTION_LABELS[busy]}…</span> : null}
         </div>
         <p className="muted">
           Scrub 只适用于 Btrfs；ext4 的检查需要后端提供独立的文件系统检查入口。
+          销毁 / 删除记录都需要在确认框中二次确认。
         </p>
       </section>
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
+
+      {activeTaskId ? (
+        <section className="card">
+          <div className="card__head">
+            <div>
+              <h2 className="card__title">任务进度</h2>
+              <p className="card__hint">
+                按 task_id 查询；刷新本页或稍后从同一链接打开都会继续显示。
+              </p>
+            </div>
+            <a className="text-link" href={storageHash(pool.id)}>
+              <Icon name="close" size={14} /> 收起
+            </a>
+          </div>
+          <TaskProgress taskId={activeTaskId} onSettled={handleTaskSettled} />
+        </section>
+      ) : null}
 
       <section className="card">
         <div className="card__head">
@@ -413,6 +639,69 @@ export function StorageDetailPage({ poolId }: StorageDetailPageProps) {
           </dl>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={destroyOpen}
+        title="销毁存储池"
+        danger
+        busy={destroyBusy}
+        confirmLabel="重新认证并销毁"
+        onCancel={() => {
+          if (!destroyBusy) setDestroyOpen(false);
+        }}
+        onConfirm={() => void handleDestroy()}
+      >
+        <div className="stack">
+          <p>
+            将销毁 <strong>{pool.name}</strong>（<span className="mono">{pool.fs_uuid}</span>）：
+            删除文件系统与成员分区签名，数据不可恢复。
+          </p>
+          <p className="muted">
+            建议先卸载并确认没有正在读写。RAID 成员会全部处理；仅拆除部分成员不是销毁。
+          </p>
+          {destroyError ? (
+            <div className="alert alert--error" role="alert">
+              <strong>{destroyError}</strong>
+            </div>
+          ) : null}
+          <label className="field">
+            <span>输入池名「{pool.name}」以确认</span>
+            <input
+              value={destroyName}
+              onChange={(event) => setDestroyName(event.target.value)}
+              placeholder={pool.name}
+              autoComplete="off"
+              className="mono"
+            />
+          </label>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={recordOpen}
+        title="删除管理记录"
+        danger
+        busy={recordBusy}
+        confirmLabel="只删除记录"
+        onCancel={() => {
+          if (!recordBusy) setRecordOpen(false);
+        }}
+        onConfirm={() => void handleDeleteRecord()}
+      >
+        <div className="stack">
+          <p>
+            将删除 ovoNAS 中 <strong>{pool.name}</strong> 的管理记录（列在存储池列表里的那一行）。
+          </p>
+          <ul className="issue-list">
+            <li>不会卸载文件系统，也不会停止正在进行的读写。</li>
+            <li>不会格式化磁盘、不会删除分区表或任何文件。</li>
+            <li>删除后 ovoNAS 不再监控该池；需要时只能重新导入。</li>
+          </ul>
+          <p className="muted">
+            如果目标是清空磁盘数据，请使用「销毁」；本操作只清理管理记录。
+          </p>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

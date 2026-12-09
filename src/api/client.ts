@@ -19,15 +19,20 @@ import {
   type CatalogApp,
   type ContainerInfo,
   type CreateGroupRequest,
+  type CreatePoolRequest,
   type CreateUserRequest,
   type DependenciesResult,
+  type DestroyPoolRequest,
   type FileEntry,
   type FileListing,
   type FileListResponse,
   type ListResponse,
   type NasGroup,
   type NasUser,
+  type PlanIssue,
   type PoolAction,
+  type PoolPlanRequest,
+  type PoolPlanResponse,
   type ReauthRequest,
   type ReauthResponse,
   type RuntimeInstallRequest,
@@ -36,6 +41,7 @@ import {
   type StoragePool,
   type StoragePoolDetail,
   type TaskReference,
+  type WipeDeviceRequest,
 } from "./endpoints";
 import { describeProblem } from "./messages";
 import type {
@@ -378,6 +384,26 @@ export async function listTasks(signal?: AbortSignal): Promise<Task[]> {
   return Array.isArray(result) ? result : result.tasks;
 }
 
+/** `GET /tasks/{id}`；兼容裸任务对象与 `{ task }` 包装。 */
+export async function getTask(id: string, signal?: AbortSignal): Promise<Task> {
+  const result = await request<Task | { task: Task }>(ENDPOINTS.task(id), { signal });
+  if (typeof result === "object" && result !== null && "task" in result) {
+    const wrapped = (result as { task?: Task }).task;
+    if (wrapped) return wrapped;
+  }
+  return result as Task;
+}
+
+/** 任务引用归一化：`task_id` 优先，兼容内联的 `task.id`。 */
+export function taskIdOf(reference: TaskReference | null | undefined): string | null {
+  if (!reference) return null;
+  if (typeof reference.task_id === "string" && reference.task_id.length > 0) {
+    return reference.task_id;
+  }
+  const inline = reference.task?.id;
+  return typeof inline === "string" && inline.length > 0 ? inline : null;
+}
+
 /* ------------------------------------------------------------------ *
  * 存储
  * ------------------------------------------------------------------ */
@@ -418,6 +444,7 @@ export function runPoolAction(
   id: string,
   action: PoolAction,
   signal?: AbortSignal,
+  body?: unknown,
 ): Promise<TaskReference> {
   const path =
     action === "mount"
@@ -425,7 +452,118 @@ export function runPoolAction(
       : action === "unmount"
         ? ENDPOINTS.storagePoolUnmount(id)
         : ENDPOINTS.storagePoolScrub(id);
-  return request<TaskReference>(path, { method: "POST", signal });
+  return request<TaskReference>(path, { method: "POST", body, signal });
+}
+
+/* ------------------------------------------------------------------ *
+ * 存储池创建计划 / 销毁 / 设备擦除
+ * ------------------------------------------------------------------ */
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * 计划告警/阻断项归一化。
+ *
+ * 后端可能给 `string[]`，也可能给 `{ code, message, detail }[]`；
+ * 界面只关心一句话和一个可选机器码。
+ */
+function normalizePlanIssues(value: unknown): PlanIssue[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => {
+    if (typeof item === "string") return { message: item };
+    const record = asRecord(item);
+    if (!record) return { message: String(item) };
+    const code = typeof record.code === "string" ? record.code : undefined;
+    const message =
+      typeof record.message === "string"
+        ? record.message
+        : typeof record.detail === "string"
+          ? record.detail
+          : code ?? "未提供说明";
+    return {
+      code,
+      message,
+      detail: typeof record.detail === "string" ? record.detail : undefined,
+      device: typeof record.device === "string" ? record.device : undefined,
+    };
+  });
+}
+
+function mergeIssues(...groups: PlanIssue[][]): PlanIssue[] {
+  const seen = new Set<string>();
+  const merged: PlanIssue[] = [];
+  for (const group of groups) {
+    for (const issue of group) {
+      // 顶层与 plan 内可能重复同一条告警；按展示文案去重即可。
+      if (seen.has(issue.message)) continue;
+      seen.add(issue.message);
+      merged.push(issue);
+    }
+  }
+  return merged;
+}
+
+/**
+ * `POST /storage/pools/plan`：只做校验与生成命令，不落盘。
+ * 响应里的 `warnings` / `blockers` 可能出现两次（顶层与 plan 内），合并去重。
+ */
+export async function planStoragePool(
+  payload: PoolPlanRequest,
+  signal?: AbortSignal,
+): Promise<PoolPlanResponse> {
+  const result = await request<PoolPlanResponse>(ENDPOINTS.storagePoolsPlan, {
+    method: "POST",
+    body: payload,
+    signal,
+  });
+  const inner = asRecord(result.plan);
+  return {
+    plan: result.plan,
+    target: result.target,
+    operation_digest: result.operation_digest,
+    warnings: mergeIssues(
+      normalizePlanIssues(result.warnings),
+      normalizePlanIssues(inner?.warnings),
+    ),
+    blockers: mergeIssues(
+      normalizePlanIssues(result.blockers),
+      normalizePlanIssues(inner?.blockers),
+    ),
+  };
+}
+
+/** 计划确认后创建存储池；`ticket` 来自重新认证，`operation_digest` 来自 plan。 */
+export function createStoragePool(payload: CreatePoolRequest): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.storagePools, { method: "POST", body: payload });
+}
+
+/** 销毁存储池（文件系统与成员分区会被改写），走 Task Manager。 */
+export function destroyStoragePool(
+  id: string,
+  payload: DestroyPoolRequest,
+): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.storagePoolDestroy(id), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/** 删除 ovoNAS 的管理记录；不格式化、不卸载、不动数据。 */
+export function deleteStoragePoolRecord(id: string): Promise<void> {
+  return request<void>(ENDPOINTS.storagePool(id), { method: "DELETE" });
+}
+
+/** 擦除设备签名或整盘清零，走 Task Manager。 */
+export function wipeStorageDevice(
+  stableId: string,
+  payload: WipeDeviceRequest,
+): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.storageDeviceWipe(stableId), {
+    method: "POST",
+    body: payload,
+  });
 }
 
 /* ------------------------------------------------------------------ *

@@ -42,7 +42,10 @@ export const PAGE_TITLES: Record<PageKey, string> = {
  *
  * hash 形如：
  *   #/storage
+ *   #/storage/new
  *   #/storage/<pool-id>
+ *   #/storage?task=<task-id>           刷新后继续查看任务
+ *   #/storage/new?task=<task-id>       创建任务的进度页
  *   #/files?pool=<pool-id>&path=<相对路径>
  *   #/store/<app-id>
  * 查询参数放在 hash 内，刷新与服务端 SPA 回退都不会丢状态。
@@ -54,7 +57,8 @@ export type AppRoute =
   | { name: "files"; poolId: string | null; path: string }
   | { name: "docker" }
   | { name: "store"; appId: string | null }
-  | { name: "storage"; poolId: string | null }
+  | { name: "storage"; poolId: string | null; taskId: string | null }
+  | { name: "storage-new"; taskId: string | null }
   | { name: "users" }
   | { name: "settings" }
   | { name: "not-found"; path: string };
@@ -95,8 +99,11 @@ export function parseRoute(hash: string): AppRoute {
       return { name: "docker" };
     case "store":
       return { name: "store", appId: segments[1] ?? null };
-    case "storage":
-      return { name: "storage", poolId: segments[1] ?? null };
+    case "storage": {
+      const taskId = query.get("task") || null;
+      if (segments[1] === "new") return { name: "storage-new", taskId };
+      return { name: "storage", poolId: segments[1] ?? null, taskId };
+    }
     case "users":
       return { name: "users" };
     case "settings":
@@ -119,6 +126,8 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
       return "store";
     case "storage":
       return "storage";
+    case "storage-new":
+      return "storage";
     case "users":
       return "users";
     case "settings":
@@ -133,6 +142,8 @@ export function titleOfRoute(route: AppRoute): string {
   switch (route.name) {
     case "storage":
       return route.poolId ? "存储池详情" : PAGE_TITLES.storage;
+    case "storage-new":
+      return "创建存储池";
     case "store":
       return route.appId ? "应用详情" : PAGE_TITLES.store;
     default: {
@@ -152,8 +163,14 @@ export function filesHash(poolId?: string | null, path = ""): string {
   return `#/files${query ? `?${query}` : ""}`;
 }
 
-export function storageHash(poolId?: string | null): string {
-  return poolId ? `#/storage/${encodeURIComponent(poolId)}` : "#/storage";
+export function storageHash(poolId?: string | null, taskId?: string | null): string {
+  const base = poolId ? `#/storage/${encodeURIComponent(poolId)}` : "#/storage";
+  return taskId ? `${base}?task=${encodeURIComponent(taskId)}` : base;
+}
+
+/** 创建向导；带 `taskId` 时直接展示该创建任务的进度（刷新可恢复）。 */
+export function storageNewHash(taskId?: string | null): string {
+  return taskId ? `#/storage/new?task=${encodeURIComponent(taskId)}` : "#/storage/new";
 }
 
 export function storeHash(appId?: string | null): string {
