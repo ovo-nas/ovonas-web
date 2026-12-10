@@ -188,11 +188,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     setNotice(null);
     try {
       const authorized = await requestReauth({
-        op: "file.purge",
-        target: fullPath,
+        op: "file.delete",
+        target: `${poolId}:${fullPath}`,
         actionLabel: `删除「${deleting.name}」`,
         summary: <>池 {selectedPool?.name ?? poolId} · /{fullPath}</>,
-        digest: { pool: poolId, path: fullPath, kind: deleting.kind },
+        digest: { pool: poolId, path: fullPath },
       });
       if (!authorized) return;
 
@@ -462,6 +462,16 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                             ) : null}
                           </td>
                           <td className="actions-col">
+                            {!isDir ? (
+                              <a
+                                className="icon-button icon-button--sm"
+                                title="下载"
+                                aria-label={`下载 ${name}`}
+                                href={`/api/v1${ENDPOINTS.fileContent(poolId, joinPath(currentPath, name))}`}
+                              >
+                                <Icon name="download" size={15} />
+                              </a>
+                            ) : null}
                             <button
                               type="button"
                               className="icon-button icon-button--sm"

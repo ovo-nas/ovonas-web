@@ -474,6 +474,7 @@ export type ReauthOperation =
   | "app.update"
   | "app.uninstall"
   | "config.restore"
+  | "file.delete"
   | "file.purge"
   /** 以下三类为界面需要、后端尚待加入 OperationKind 的用户管理操作。 */
   | "user.create"
@@ -542,6 +543,8 @@ export const ENDPOINTS = {
   fileMkdir: (poolId: string) => `/storage/pools/${enc(poolId)}/dirs`,
   fileUpload: (poolId: string, path: string) =>
     `/storage/pools/${enc(poolId)}/files?path=${encodeURIComponent(path)}`,
+  fileContent: (poolId: string, path: string) =>
+    `/storage/pools/${enc(poolId)}/files/content?path=${encodeURIComponent(path)}`,
 
   /* 运行时 */
   runtime: "/runtime",
