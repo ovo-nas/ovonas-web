@@ -6,8 +6,10 @@ import {
   createShare,
   deleteShare,
   isEndpointMissing,
+  listGroups,
   listShares,
   listStoragePools,
+  listUsers,
   updateShare,
 } from "../api/client";
 import { ENDPOINTS, type Share, type ShareProtocol } from "../api/endpoints";
@@ -47,6 +49,8 @@ interface ShareFormState {
   enabled: boolean;
   comment: string;
   nfsClients: string;
+  allowedUsers: number[];
+  allowedGroups: number[];
 }
 
 function emptyForm(poolId = ""): ShareFormState {
@@ -60,6 +64,8 @@ function emptyForm(poolId = ""): ShareFormState {
     enabled: true,
     comment: "",
     nfsClients: "*",
+    allowedUsers: [],
+    allowedGroups: [],
   };
 }
 
@@ -97,8 +103,20 @@ export function SharesPage() {
     queryFn: ({ signal }) => listStoragePools(signal),
     retry: false,
   });
+  const usersQuery = useQuery({
+    queryKey: ["users"],
+    queryFn: ({ signal }) => listUsers(signal),
+    retry: false,
+  });
+  const groupsQuery = useQuery({
+    queryKey: ["groups"],
+    queryFn: ({ signal }) => listGroups(signal),
+    retry: false,
+  });
 
   const pools = poolsQuery.data ?? [];
+  const users = usersQuery.data ?? [];
+  const groups = groupsQuery.data ?? [];
   const poolName = (id: string) => pools.find((pool) => pool.id === id)?.name ?? id.slice(0, 8);
 
   function openCreate() {
@@ -135,6 +153,8 @@ export function SharesPage() {
         enabled: form.enabled,
         comment: form.comment.trim() || undefined,
         nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
+        allowed_users: form.allowedUsers,
+        allowed_groups: form.allowedGroups,
       });
       setOpen(false);
       setNotice({ tone: "ok", title: "共享已创建", message: "协议服务会在保存后自动应用配置。" });
@@ -279,6 +299,11 @@ export function SharesPage() {
                       ) : (
                         <StatusBadge tone="ok">读写</StatusBadge>
                       )}
+                      <div className="cell-sub">
+                        {share.allowed_users.length === 0 && share.allowed_groups.length === 0
+                          ? "所有已映射用户"
+                          : `${share.allowed_users.length} 用户 · ${share.allowed_groups.length} 组`}
+                      </div>
                     </td>
                     <td>
                       {share.enabled ? (
@@ -482,6 +507,55 @@ export function SharesPage() {
               />
               <span>启用</span>
             </label>
+          </div>
+
+          <div className="field-row">
+            <div className="field">
+              <span>允许的用户（不选表示全部）</span>
+              <div className="stack">
+                {users.length === 0 ? <span className="muted">暂无用户</span> : null}
+                {users.map((user) => (
+                  <label className="checkbox" key={user.id}>
+                    <input
+                      type="checkbox"
+                      checked={form.allowedUsers.includes(user.id)}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          allowedUsers: event.target.checked
+                            ? [...current.allowedUsers, user.id]
+                            : current.allowedUsers.filter((id) => id !== user.id),
+                        }))
+                      }
+                    />
+                    <span>{user.username}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <span>允许的用户组（不选表示全部）</span>
+              <div className="stack">
+                {groups.length === 0 ? <span className="muted">暂无用户组</span> : null}
+                {groups.map((group) => (
+                  <label className="checkbox" key={group.id}>
+                    <input
+                      type="checkbox"
+                      checked={form.allowedGroups.includes(group.id)}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          allowedGroups: event.target.checked
+                            ? [...current.allowedGroups, group.id]
+                            : current.allowedGroups.filter((id) => id !== group.id),
+                        }))
+                      }
+                    />
+                    <span>{group.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
 
           <p className="muted">
