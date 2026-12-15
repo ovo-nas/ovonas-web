@@ -122,12 +122,12 @@ export default function App() {
 
   useEffect(() => {
     if (booting) return;
-    if (!user && route.name !== "login") {
+    if (!user && route.name !== "login" && !setupNeeded) {
       window.location.hash = "#/login";
     } else if (user && route.name === "login") {
       window.location.hash = "#/dashboard";
     }
-  }, [booting, user, route.name]);
+  }, [booting, user, route.name, setupNeeded]);
 
   const handleLogin = useCallback((next: SessionUser) => {
     setSetupNeeded(false);
