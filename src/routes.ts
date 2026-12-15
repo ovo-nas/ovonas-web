@@ -1,7 +1,15 @@
 import type { IconName } from "./components/Icon";
 
 /** 已登录后的页面标识。 */
-export type PageKey = "home" | "files" | "docker" | "store" | "storage" | "users" | "settings";
+export type PageKey =
+  | "home"
+  | "files"
+  | "shares"
+  | "docker"
+  | "store"
+  | "storage"
+  | "users"
+  | "settings";
 
 export interface NavItem {
   key: PageKey;
@@ -14,6 +22,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: "home", label: "主页", icon: "home", hash: "#/dashboard" },
   { key: "files", label: "文件管理", icon: "files", hash: "#/files" },
+  { key: "shares", label: "文件共享", icon: "layers", hash: "#/shares" },
   { key: "docker", label: "Docker 管理", icon: "docker", hash: "#/docker" },
   { key: "store", label: "应用商店", icon: "store", hash: "#/store" },
   { key: "storage", label: "存储", icon: "storage", hash: "#/storage" },
@@ -30,6 +39,7 @@ export const SETTINGS_ITEM: NavItem = {
 export const PAGE_TITLES: Record<PageKey, string> = {
   home: "主页",
   files: "文件管理",
+  shares: "文件共享",
   docker: "Docker 管理",
   store: "应用商店",
   storage: "存储",
@@ -55,6 +65,7 @@ export type AppRoute =
   | { name: "login" }
   | { name: "home" }
   | { name: "files"; poolId: string | null; path: string }
+  | { name: "shares" }
   | { name: "docker" }
   | { name: "store"; appId: string | null }
   | { name: "storage"; poolId: string | null; taskId: string | null }
@@ -95,6 +106,8 @@ export function parseRoute(hash: string): AppRoute {
         poolId: query.get("pool") || null,
         path: query.get("path") ?? "",
       };
+    case "shares":
+      return { name: "shares" };
     case "docker":
       return { name: "docker" };
     case "store":
@@ -120,6 +133,8 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
       return "home";
     case "files":
       return "files";
+    case "shares":
+      return "shares";
     case "docker":
       return "docker";
     case "store":

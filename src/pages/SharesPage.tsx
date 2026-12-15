@@ -1,0 +1,512 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import {
+  ApiError,
+  createShare,
+  deleteShare,
+  isEndpointMissing,
+  listShares,
+  listStoragePools,
+  updateShare,
+} from "../api/client";
+import { ENDPOINTS, type Share, type ShareProtocol } from "../api/endpoints";
+import { Icon } from "../components/Icon";
+import { ConfirmDialog, Modal } from "../components/Modal";
+import { Notice, type ActionNotice } from "../components/Notice";
+import { PageHeader } from "../components/PageHeader";
+import {
+  EmptyPanel,
+  ErrorPanel,
+  PendingPanel,
+  TableSkeleton,
+} from "../components/PageState";
+import { StatusBadge } from "../components/StatusBadge";
+
+const PROTOCOLS: Array<{ value: ShareProtocol; label: string; hint: string }> = [
+  { value: "smb", label: "SMB / CIFS", hint: "适合 Windows、macOS 与电视/播放器" },
+  { value: "webdav", label: "WebDAV", hint: "适合跨平台挂载与远程访问" },
+  { value: "ftp", label: "FTP", hint: "兼容老旧设备；建议仅内网使用" },
+  { value: "nfs", label: "NFS", hint: "适合 Linux 主机挂载；按客户端 CIDR 授权" },
+];
+
+const PROTOCOL_LABEL: Record<ShareProtocol, string> = {
+  smb: "SMB",
+  webdav: "WebDAV",
+  ftp: "FTP",
+  nfs: "NFS",
+};
+
+interface ShareFormState {
+  name: string;
+  protocol: ShareProtocol;
+  poolId: string;
+  path: string;
+  readOnly: boolean;
+  guestOk: boolean;
+  enabled: boolean;
+  comment: string;
+  nfsClients: string;
+}
+
+function emptyForm(poolId = ""): ShareFormState {
+  return {
+    name: "",
+    protocol: "smb",
+    poolId,
+    path: "",
+    readOnly: false,
+    guestOk: false,
+    enabled: true,
+    comment: "",
+    nfsClients: "*",
+  };
+}
+
+interface FormError {
+  code: string;
+  message: string;
+  detail?: string;
+}
+
+function errorFrom(caught: unknown): FormError {
+  if (caught instanceof ApiError) {
+    return { code: caught.code, message: caught.message, detail: caught.detail };
+  }
+  return { code: "internal.error", message: "操作失败，请稍后重试" };
+}
+
+/** 文件共享：SMB / WebDAV / FTP / NFS 的统一管理入口。 */
+export function SharesPage() {
+  const [notice, setNotice] = useState<ActionNotice | null>(null);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<ShareFormState>(() => emptyForm());
+  const [formError, setFormError] = useState<FormError | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Share | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const sharesQuery = useQuery({
+    queryKey: ["shares"],
+    queryFn: ({ signal }) => listShares(signal),
+    retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
+  });
+  const poolsQuery = useQuery({
+    queryKey: ["storage", "pools"],
+    queryFn: ({ signal }) => listStoragePools(signal),
+    retry: false,
+  });
+
+  const pools = poolsQuery.data ?? [];
+  const poolName = (id: string) => pools.find((pool) => pool.id === id)?.name ?? id.slice(0, 8);
+
+  function openCreate() {
+    setForm(emptyForm(pools[0]?.id ?? ""));
+    setFormError(null);
+    setOpen(true);
+  }
+
+  async function handleCreate() {
+    if (creating) return;
+    const name = form.name.trim();
+    if (!form.poolId) {
+      setFormError({ code: "request.validation_failed", message: "请先选择存储池" });
+      return;
+    }
+    if (name.length < 2) {
+      setFormError({ code: "request.validation_failed", message: "共享名至少需要 2 个字符" });
+      return;
+    }
+    if (form.protocol === "nfs" && !form.nfsClients.trim()) {
+      setFormError({ code: "request.validation_failed", message: "请填写 NFS 客户端地址或 CIDR" });
+      return;
+    }
+    setCreating(true);
+    setFormError(null);
+    try {
+      await createShare({
+        name,
+        protocol: form.protocol,
+        pool_id: form.poolId,
+        path: form.path.trim().replace(/^\/+/, ""),
+        read_only: form.readOnly,
+        guest_ok: form.guestOk,
+        enabled: form.enabled,
+        comment: form.comment.trim() || undefined,
+        nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
+      });
+      setOpen(false);
+      setNotice({ tone: "ok", title: "共享已创建", message: "协议服务会在保存后自动应用配置。" });
+      await sharesQuery.refetch();
+    } catch (caught) {
+      setFormError(errorFrom(caught));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function toggle(share: Share, patch: { enabled?: boolean; read_only?: boolean }) {
+    if (busyId) return;
+    setBusyId(share.id);
+    setNotice(null);
+    try {
+      await updateShare(share.id, patch);
+      await sharesQuery.refetch();
+      setNotice({ tone: "ok", title: "共享已更新", message: `已保存 ${share.name} 的配置。` });
+    } catch (caught) {
+      const error = errorFrom(caught);
+      setNotice({ tone: "error", title: error.message, message: error.detail ?? error.code });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await deleteShare(deleteTarget.id);
+      setDeleteTarget(null);
+      setNotice({ tone: "ok", title: "共享已删除", message: "对应协议配置已重新加载。" });
+      await sharesQuery.refetch();
+    } catch (caught) {
+      const error = errorFrom(caught);
+      setNotice({ tone: "error", title: error.message, message: error.detail ?? error.code });
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="文件服务"
+        title="文件共享"
+        lead="把存储池目录通过 SMB、WebDAV、FTP 或 NFS 暴露给客户端，并统一设置只读与访问范围。"
+        actions={
+          <button type="button" className="button button--outline" onClick={openCreate}>
+            <Icon name="plus" size={16} /> 新建共享
+          </button>
+        }
+      />
+
+      {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
+
+      <section className="card">
+        <div className="card__head">
+          <div>
+            <h2 className="card__title">共享列表</h2>
+            <p className="card__hint">
+              SMB 由 Samba 提供，NFS 由 exportfs 提供；WebDAV/FTP 由 Core 内置并全部经 Helper 访问文件。
+            </p>
+          </div>
+          <div className="button-row">
+            {sharesQuery.data ? <span className="tag">{sharesQuery.data.length} 个</span> : null}
+            <button
+              type="button"
+              className="icon-button icon-button--sm"
+              onClick={() => void sharesQuery.refetch()}
+              title="刷新"
+            >
+              <Icon name="refresh" size={15} />
+            </button>
+          </div>
+        </div>
+
+        {sharesQuery.isPending ? (
+          <TableSkeleton rows={4} columns={6} label="正在读取共享…" />
+        ) : isEndpointMissing(sharesQuery.error) ? (
+          <PendingPanel
+            method="GET"
+            path={ENDPOINTS.shares}
+            description="需要返回共享的名称、协议、池、路径与访问控制。"
+            onRetry={() => void sharesQuery.refetch()}
+          />
+        ) : sharesQuery.isError ? (
+          <ErrorPanel
+            error={sharesQuery.error}
+            title="无法读取共享列表"
+            onRetry={() => void sharesQuery.refetch()}
+          />
+        ) : (sharesQuery.data?.length ?? 0) === 0 ? (
+          <EmptyPanel
+            icon="layers"
+            title="还没有共享"
+            description="先创建存储池，再选择目录创建 SMB、WebDAV、FTP 或 NFS 共享。"
+            action={
+              <button type="button" className="button button--outline" onClick={openCreate}>
+                <Icon name="plus" size={16} /> 新建共享
+              </button>
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>协议</th>
+                  <th>存储池 / 路径</th>
+                  <th>权限</th>
+                  <th>状态</th>
+                  <th className="actions-col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(sharesQuery.data ?? []).map((share) => (
+                  <tr key={share.id}>
+                    <td>
+                      <div className="cell-main">{share.name}</div>
+                      {share.comment ? <div className="cell-sub">{share.comment}</div> : null}
+                      {share.guest_ok ? <span className="tag">允许 guest</span> : null}
+                    </td>
+                    <td>
+                      <span className="tag">{PROTOCOL_LABEL[share.protocol] ?? share.protocol}</span>
+                      {share.protocol === "nfs" ? (
+                        <div className="cell-sub mono">{share.nfs_clients}</div>
+                      ) : null}
+                    </td>
+                    <td className="cell-wrap">
+                      <div className="cell-main">{poolName(share.pool_id)}</div>
+                      <div className="cell-sub mono">
+                        /{share.path || ""}
+                      </div>
+                    </td>
+                    <td>
+                      {share.read_only ? (
+                        <StatusBadge tone="warn">只读</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="ok">读写</StatusBadge>
+                      )}
+                    </td>
+                    <td>
+                      {share.enabled ? (
+                        <StatusBadge tone="ok">已启用</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="neutral">已停用</StatusBadge>
+                      )}
+                    </td>
+                    <td className="actions-col">
+                      <div className="button-row">
+                        <button
+                          type="button"
+                          className="icon-button icon-button--sm"
+                          title={share.enabled ? "停用" : "启用"}
+                          disabled={busyId === share.id}
+                          onClick={() => void toggle(share, { enabled: !share.enabled })}
+                        >
+                          <Icon name={share.enabled ? "stop" : "play"} size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button icon-button--sm"
+                          title={share.read_only ? "改为读写" : "改为只读"}
+                          disabled={busyId === share.id}
+                          onClick={() => void toggle(share, { read_only: !share.read_only })}
+                        >
+                          <Icon name="lock" size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button icon-button--sm"
+                          title="删除共享"
+                          onClick={() => setDeleteTarget(share)}
+                        >
+                          <Icon name="trash" size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={open}
+        onClose={creating ? () => undefined : () => setOpen(false)}
+        title="新建共享"
+        subtitle="保存后自动写入 Samba include 或更新 NFS exports"
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => setOpen(false)}
+              disabled={creating}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="button button--solid"
+              onClick={() => void handleCreate()}
+              disabled={creating}
+            >
+              {creating ? "创建中…" : "创建共享"}
+            </button>
+          </>
+        }
+      >
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleCreate();
+          }}
+        >
+          {formError ? (
+            <div className="alert alert--error" role="alert">
+              <strong>{formError.message}</strong>
+              <p className="mono">{formError.code}</p>
+              {formError.detail ? <p className="muted">{formError.detail}</p> : null}
+            </div>
+          ) : null}
+
+          <label className="field">
+            <span>共享名</span>
+            <input
+              value={form.name}
+              onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+              placeholder="media"
+              autoComplete="off"
+            />
+            <span className="muted">2–32 个字符，小写字母/数字开头，可含 `_`、`-`。</span>
+          </label>
+
+          <div className="field-row">
+            <label className="field">
+              <span>协议</span>
+              <select
+                value={form.protocol}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    protocol: event.target.value as ShareProtocol,
+                  }))
+                }
+              >
+                {PROTOCOLS.map((protocol) => (
+                  <option key={protocol.value} value={protocol.value}>
+                    {protocol.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>存储池</span>
+              <select
+                value={form.poolId}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, poolId: event.target.value }))
+                }
+              >
+                <option value="">请选择存储池</option>
+                {pools.map((pool) => (
+                  <option key={pool.id} value={pool.id}>
+                    {pool.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="field">
+            <span>池内路径（留空表示池根）</span>
+            <input
+              value={form.path}
+              onChange={(event) => setForm((current) => ({ ...current, path: event.target.value }))}
+              placeholder="media/movies"
+              autoComplete="off"
+            />
+          </label>
+
+          {form.protocol === "nfs" ? (
+            <label className="field">
+              <span>NFS 客户端（空格分隔的 IP/CIDR）</span>
+              <input
+                value={form.nfsClients}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, nfsClients: event.target.value }))
+                }
+                placeholder="192.168.1.0/24 10.0.0.5"
+                autoComplete="off"
+              />
+              <span className="muted">默认 `*` 会允许任意客户端，建议改为内网网段。</span>
+            </label>
+          ) : null}
+
+          <label className="field">
+            <span>备注（可选）</span>
+            <input
+              value={form.comment}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, comment: event.target.value }))
+              }
+              placeholder="家庭媒体库"
+              autoComplete="off"
+            />
+          </label>
+
+          <div className="field-row">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.readOnly}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, readOnly: event.target.checked }))
+                }
+              />
+              <span>只读共享</span>
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.guestOk}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, guestOk: event.target.checked }))
+                }
+              />
+              <span>允许 guest（仅 SMB）</span>
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.enabled}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, enabled: event.target.checked }))
+                }
+              />
+              <span>启用</span>
+            </label>
+          </div>
+
+          <p className="muted">
+            {PROTOCOLS.find((protocol) => protocol.value === form.protocol)?.hint}
+          </p>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除共享"
+        danger
+        confirmLabel={deleting ? "删除中…" : "删除"}
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={() => void handleDelete()}
+      >
+        {deleteTarget ? (
+          <p>
+            确定删除共享「{deleteTarget.name}」？只移除共享定义，不会删除存储池中的文件。
+          </p>
+        ) : null}
+      </ConfirmDialog>
+    </>
+  );
+}

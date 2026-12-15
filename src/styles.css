@@ -2109,3 +2109,27 @@ select.input {
     height: 32px;
   }
 }
+
+
+/* 首次安装引导 */
+.auth__card--setup {
+  max-width: 480px;
+}
+
+.auth__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.auth__hint {
+  margin: -4px 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .auth__grid {
+    grid-template-columns: 1fr;
+  }
+}

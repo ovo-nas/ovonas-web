@@ -20,6 +20,7 @@ import {
   type ContainerInfo,
   type CreateGroupRequest,
   type CreatePoolRequest,
+  type CreateShareRequest,
   type CreateUserRequest,
   type DependenciesResult,
   type DestroyPoolRequest,
@@ -36,6 +37,10 @@ import {
   type ReauthRequest,
   type ReauthResponse,
   type RuntimeInstallRequest,
+  type SetupAdminRequest,
+  type SetupStatus,
+  type Share,
+  type UpdateShareRequest,
   type RuntimeStatus,
   type StorageDevice,
   type StoragePool,
@@ -307,6 +312,22 @@ function itemsFrom<T>(payload: unknown, keys: readonly string[]): T[] {
  * 认证
  * ------------------------------------------------------------------ */
 
+/** 首次安装状态；仅在尚未创建任何账号时返回 `needs_setup: true`。 */
+export async function getSetupStatus(signal?: AbortSignal): Promise<SetupStatus> {
+  return request<SetupStatus>(ENDPOINTS.setupStatus, { signal, silentUnauthorized: true });
+}
+
+/** 创建第一个管理员；成功后 Core 直接建立会话并返回登录响应。 */
+export async function setupAdmin(payload: SetupAdminRequest): Promise<LoginResponse> {
+  const result = await request<LoginResponse>(ENDPOINTS.setupAdmin, {
+    method: "POST",
+    body: payload,
+    silentUnauthorized: true,
+  });
+  setCsrfToken(result.csrf_token);
+  return result;
+}
+
 /** 登录；成功后 CSRF token 只写入内存。 */
 export async function login(username: string, password: string): Promise<LoginResponse> {
   const result = await request<LoginResponse>(ENDPOINTS.login, {
@@ -364,6 +385,27 @@ export async function reauth(payload: ReauthRequest): Promise<ReauthResponse> {
   });
   setReauthTicket(result);
   return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * 文件共享
+ * ------------------------------------------------------------------ */
+
+export async function listShares(signal?: AbortSignal): Promise<Share[]> {
+  const result = await request<unknown>(ENDPOINTS.shares, { signal });
+  return itemsFrom<Share>(result, ["items", "shares"]);
+}
+
+export function createShare(payload: CreateShareRequest): Promise<Share> {
+  return request<Share>(ENDPOINTS.shares, { method: "POST", body: payload });
+}
+
+export function updateShare(id: string, payload: UpdateShareRequest): Promise<Share> {
+  return request<Share>(ENDPOINTS.share(id), { method: "PATCH", body: payload });
+}
+
+export function deleteShare(id: string): Promise<void> {
+  return request<void>(ENDPOINTS.share(id), { method: "DELETE" });
 }
 
 /* ------------------------------------------------------------------ *

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { UNAUTHORIZED_EVENT, logout, restoreSession } from "./api/client";
+import {
+  UNAUTHORIZED_EVENT,
+  getSetupStatus,
+  logout,
+  restoreSession,
+} from "./api/client";
 import { describeError } from "./api/messages";
 import type { SessionUser } from "./api/types";
 import { Layout } from "./components/Layout";
@@ -11,6 +16,8 @@ import { FilesPage } from "./pages/FilesPage";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SharesPage } from "./pages/SharesPage";
+import { SetupPage } from "./pages/SetupPage";
 import { StorageDetailPage } from "./pages/StorageDetailPage";
 import { StorageNewPage } from "./pages/StorageNewPage";
 import { StoragePage } from "./pages/StoragePage";
@@ -42,6 +49,8 @@ function renderPage(route: AppRoute, user: SessionUser) {
       return <StorageNewPage taskId={route.taskId} />;
     case "files":
       return <FilesPage poolId={route.poolId} path={route.path} />;
+    case "shares":
+      return <SharesPage />;
     case "docker":
       return <DockerPage />;
     case "store":
@@ -60,6 +69,7 @@ export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [booting, setBooting] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [setupNeeded, setSetupNeeded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,12 +81,23 @@ export default function App() {
   // 刷新页面后 Cookie 仍在，但内存里的 CSRF token 丢了：向 Core 重新取一次。
   useEffect(() => {
     let cancelled = false;
-    restoreSession()
-      .then((session) => {
-        if (!cancelled && session) setUser(session.user);
-      })
-      .catch((error: unknown) => {
+    Promise.all([
+      restoreSession().catch((error: unknown) => {
         if (!cancelled) setNotice(`无法恢复会话：${describeError(error)}`);
+        return null;
+      }),
+      getSetupStatus()
+        .then((status) => status.needs_setup)
+        .catch(() => false),
+    ])
+      .then(([session, needsSetup]) => {
+        if (cancelled) return;
+        if (needsSetup) {
+          setSetupNeeded(true);
+          setUser(null);
+        } else if (session) {
+          setUser(session.user);
+        }
       })
       .finally(() => {
         if (!cancelled) setBooting(false);
@@ -109,6 +130,7 @@ export default function App() {
   }, [booting, user, route.name]);
 
   const handleLogin = useCallback((next: SessionUser) => {
+    setSetupNeeded(false);
     setUser(next);
     setNotice(null);
     setPath("/dashboard");
@@ -136,6 +158,10 @@ export default function App() {
         正在连接 ovoNAS Core…
       </div>
     );
+  }
+
+  if (setupNeeded && !user) {
+    return <SetupPage onSuccess={handleLogin} />;
   }
 
   if (!user) {

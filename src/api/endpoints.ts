@@ -501,6 +501,73 @@ export interface ReauthResponse {
 }
 
 /* ------------------------------------------------------------------ *
+ * 文件共享（§6）
+ * ------------------------------------------------------------------ */
+
+export type ShareProtocol = "smb" | "webdav" | "ftp" | "nfs";
+
+export interface Share {
+  id: string;
+  name: string;
+  protocol: ShareProtocol;
+  pool_id: string;
+  path: string;
+  read_only: boolean;
+  guest_ok: boolean;
+  enabled: boolean;
+  comment?: string;
+  allowed_users: number[];
+  allowed_groups: number[];
+  nfs_clients: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateShareRequest {
+  name: string;
+  protocol: ShareProtocol;
+  pool_id: string;
+  path?: string;
+  read_only?: boolean;
+  guest_ok?: boolean;
+  enabled?: boolean;
+  comment?: string;
+  allowed_users?: number[];
+  allowed_groups?: number[];
+  nfs_clients?: string;
+}
+
+export interface UpdateShareRequest {
+  name?: string;
+  path?: string;
+  read_only?: boolean;
+  guest_ok?: boolean;
+  enabled?: boolean;
+  comment?: string;
+  allowed_users?: number[];
+  allowed_groups?: number[];
+  nfs_clients?: string;
+}
+
+/* ------------------------------------------------------------------ *
+ * 首次安装引导
+ * ------------------------------------------------------------------ */
+
+export interface SetupStatus {
+  needs_setup: boolean;
+  version: string;
+}
+
+export interface SetupAdminRequest {
+  username: string;
+  display_name?: string;
+  password: string;
+  /** 宿主机 UID/GID；用于 Helper 的文件权限映射，默认 1000。 */
+  host_uid?: number;
+  host_gid?: number;
+}
+
+/* ------------------------------------------------------------------ *
  * 端点表
  * ------------------------------------------------------------------ */
 
@@ -513,6 +580,10 @@ export const ENDPOINTS = {
   dependencies: "/dependencies",
   tasks: "/tasks",
   task: (id: string) => `/tasks/${enc(id)}`,
+
+  /* 首次安装引导（仅存在账号前可用） */
+  setupStatus: "/setup/status",
+  setupAdmin: "/setup/admin",
 
   /* 认证 */
   login: "/auth/login",
@@ -555,6 +626,10 @@ export const ENDPOINTS = {
   apps: "/apps",
   app: (id: string) => `/apps/${enc(id)}`,
   appInstall: (id: string) => `/apps/${enc(id)}/install`,
+
+  /* 文件共享 */
+  shares: "/shares",
+  share: (id: string) => `/shares/${enc(id)}`,
 
   /* 用户 */
   users: "/users",
