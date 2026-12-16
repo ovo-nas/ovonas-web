@@ -37,6 +37,7 @@ interface UserFormState {
   password: string;
   role: Role;
   hostUid: string;
+  hostGid: string;
 }
 
 interface GroupFormState {
@@ -51,7 +52,7 @@ interface FormError {
 }
 
 function emptyUserForm(): UserFormState {
-  return { username: "", password: "", role: "user", hostUid: "" };
+  return { username: "", password: "", role: "user", hostUid: "", hostGid: "" };
 }
 
 function emptyGroupForm(): GroupFormState {
@@ -115,8 +116,16 @@ export function UsersPage() {
       return;
     }
     const hostUid = userForm.hostUid.trim();
-    if (hostUid && !/^\d+$/.test(hostUid)) {
-      setUserError({ code: "request.validation_failed", message: "宿主 UID 必须是非负整数" });
+    const hostGid = userForm.hostGid.trim();
+    if (!hostUid || !hostGid) {
+      setUserError({
+        code: "request.validation_failed",
+        message: "请填写宿主机 UID 与 GID（需对应宿主机已有用户）",
+      });
+      return;
+    }
+    if (!/^\d+$/.test(hostUid) || !/^\d+$/.test(hostGid)) {
+      setUserError({ code: "request.validation_failed", message: "宿主机 UID/GID 必须是非负整数" });
       return;
     }
 
@@ -130,13 +139,13 @@ export function UsersPage() {
         summary: (
           <>
             角色 {ROLE_OPTIONS.find((option) => option.value === userForm.role)?.label}
-            {hostUid ? ` · 宿主 UID ${hostUid}` : ""}
+            {` · 宿主 UID ${hostUid} · GID ${hostGid}`}
           </>
         ),
         digest: {
           username,
-          role: userForm.role,
-          host_uid: hostUid ? Number(hostUid) : null,
+          uid: Number(hostUid),
+          gid: Number(hostGid),
         },
       });
       if (!authorized) return;
@@ -145,7 +154,8 @@ export function UsersPage() {
         username,
         password: userForm.password,
         role: userForm.role,
-        host_uid: hostUid ? Number(hostUid) : undefined,
+        host_uid: Number(hostUid),
+        host_gid: Number(hostGid),
       });
       setUserOpen(false);
       setUserForm(emptyUserForm());
@@ -532,7 +542,7 @@ export function UsersPage() {
               </select>
             </label>
             <label className="field">
-              <span>宿主 UID（可选）</span>
+              <span>宿主 UID</span>
               <input
                 inputMode="numeric"
                 value={userForm.hostUid}
@@ -540,9 +550,18 @@ export function UsersPage() {
                 placeholder="1001"
               />
             </label>
+            <label className="field">
+              <span>宿主 GID</span>
+              <input
+                inputMode="numeric"
+                value={userForm.hostGid}
+                onChange={(event) => setUserForm((form) => ({ ...form, hostGid: event.target.value }))}
+                placeholder="1001"
+              />
+            </label>
           </div>
           <p className="muted">
-            密码复杂度由后端策略校验；用户文件访问始终以映射后的宿主机 UID/GID 执行。
+            请填写宿主机已有用户的 UID 与 GID；身份映射变更绑定本次重新认证票据，文件访问始终以映射后的宿主机身份执行。
           </p>
         </form>
       </Modal>
