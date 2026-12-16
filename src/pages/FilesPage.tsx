@@ -4,10 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ApiError,
   createDirectory,
+  createFileTask,
   deleteFile,
   isEndpointMissing,
   listFiles,
   listStoragePools,
+  taskIdOf,
   uploadFiles,
 } from "../api/client";
 import { ENDPOINTS, type FileEntry } from "../api/endpoints";
@@ -22,6 +24,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
+import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { filesHash, navigate } from "../routes";
 
@@ -59,6 +62,12 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [deleting, setDeleting] = useState<FileEntry | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<FileEntry | null>(null);
+  const [transferOperation, setTransferOperation] = useState<"copy" | "move">("copy");
+  const [transferDest, setTransferDest] = useState("");
+  const [transferOverwrite, setTransferOverwrite] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferTaskId, setTransferTaskId] = useState<string | null>(null);
 
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
@@ -232,6 +241,69 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     }
   };
 
+  const openTransfer = (entry: FileEntry, operation: "copy" | "move") => {
+    const parent = currentPath;
+    const defaultName =
+      operation === "move" ? entry.name : entry.name.endsWith("-copy") ? `${entry.name}-2` : `${entry.name}-copy`;
+    setTransferTarget(entry);
+    setTransferOperation(operation);
+    setTransferDest(joinPath(parent, defaultName));
+    setTransferOverwrite(false);
+    setNotice(null);
+  };
+
+  const handleTransfer = async () => {
+    if (!poolId || !transferTarget || transferBusy) return;
+    const source = joinPath(currentPath, transferTarget.name);
+    const destination = normalizePath(transferDest.trim());
+    if (!destination) {
+      setNotice({ tone: "error", title: "目标路径不能为空", message: "请输入池内目标路径。" });
+      return;
+    }
+    if (destination === source || destination.startsWith(`${source}/`)) {
+      setNotice({
+        tone: "error",
+        title: "目标路径不合法",
+        message: "目标不能是源路径本身或位于源目录内部。",
+      });
+      return;
+    }
+    setTransferBusy(true);
+    setNotice(null);
+    try {
+      const reference = await createFileTask(poolId, {
+        operation: transferOperation,
+        source,
+        destination,
+        overwrite: transferOverwrite,
+      });
+      const nextTaskId = taskIdOf(reference);
+      setTransferTarget(null);
+      if (nextTaskId) {
+        setTransferTaskId(nextTaskId);
+        setNotice({
+          tone: "ok",
+          title: "后台任务已提交",
+          message: `${transferOperation === "move" ? "移动" : "复制"} /${source} → /${destination}，关闭页面后仍会继续执行。`,
+        });
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "后台任务已提交",
+          message: "Core 未返回 task_id，请稍后刷新目录确认结果。",
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setNotice({ tone: "error", title: "提交失败", message: `${error.message}（${error.code}）` });
+      } else {
+        setNotice({ tone: "error", title: "提交失败", message: "请求失败，请稍后重试。" });
+      }
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
   const segments = currentPath.split("/").filter(Boolean);
   const canBrowse = Boolean(poolId && selectedPool);
   const poolsAvailable = (poolsQuery.data?.length ?? 0) > 0;
@@ -312,6 +384,31 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         </div>
 
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
+
+        {transferTaskId ? (
+          <div className="stack" style={{ marginBottom: 16 }}>
+            <div className="card__head">
+              <div>
+                <h2 className="card__title">后台文件任务</h2>
+                <p className="card__hint">任务在 Core 后台执行；页面刷新或关闭不影响进度。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-button icon-button--sm"
+                title="收起"
+                onClick={() => setTransferTaskId(null)}
+              >
+                <Icon name="close" size={15} />
+              </button>
+            </div>
+            <TaskProgress
+              taskId={transferTaskId}
+              onSettled={() => {
+                void listingQuery.refetch();
+              }}
+            />
+          </div>
+        ) : null}
 
         {poolsQuery.isPending ? (
           <TableSkeleton rows={4} columns={4} label="正在读取存储池…" />
@@ -475,6 +572,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                             <button
                               type="button"
                               className="icon-button icon-button--sm"
+                              title="后台复制/移动"
+                              aria-label={`后台复制或移动 ${name}`}
+                              onClick={() => openTransfer(entry, "copy")}
+                            >
+                              <Icon name="layers" size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button icon-button--sm"
                               title="删除（需要重新认证）"
                               aria-label={`删除 ${name}`}
                               onClick={() => {
@@ -566,6 +672,79 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           </>
         ) : null}
       </ConfirmDialog>
+
+      <Modal
+        open={transferTarget !== null}
+        onClose={transferBusy ? () => undefined : () => setTransferTarget(null)}
+        title="后台复制 / 移动"
+        subtitle="操作在 Core 后台任务中执行，不阻塞页面；完成后可在任务进度中查看结果"
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => setTransferTarget(null)}
+              disabled={transferBusy}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="button button--solid"
+              onClick={() => void handleTransfer()}
+              disabled={transferBusy}
+            >
+              {transferBusy ? "提交中…" : transferOperation === "move" ? "提交移动任务" : "提交复制任务"}
+            </button>
+          </>
+        }
+      >
+        {transferTarget ? (
+          <div className="stack">
+            <dl className="kv kv--compact">
+              <div>
+                <dt>源路径</dt>
+                <dd className="mono cell-wrap">/{joinPath(currentPath, transferTarget.name)}</dd>
+              </div>
+              <div>
+                <dt>类型</dt>
+                <dd>{transferTarget.kind === "directory" ? "目录（递归）" : "文件"}</dd>
+              </div>
+            </dl>
+            <label className="field">
+              <span>操作</span>
+              <select
+                value={transferOperation}
+                onChange={(event) => setTransferOperation(event.target.value as "copy" | "move")}
+              >
+                <option value="copy">复制（保留源）</option>
+                <option value="move">移动（复制完成后源移入回收站）</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>目标路径（相对池根）</span>
+              <input
+                value={transferDest}
+                onChange={(event) => setTransferDest(event.target.value)}
+                placeholder="media/copy"
+                autoComplete="off"
+                className="mono"
+              />
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={transferOverwrite}
+                onChange={(event) => setTransferOverwrite(event.target.checked)}
+              />
+              <span>目标已存在时允许覆盖/合并</span>
+            </label>
+            <p className="muted">
+              后台复制只处理普通文件与目录，遇到符号链接会失败关闭；移动会在复制成功后把源移入回收站。
+            </p>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

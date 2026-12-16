@@ -218,11 +218,25 @@ export interface WipeDeviceRequest {
   operation_digest: string;
 }
 
+/** `POST /storage/devices/{stable_id}/partition` 请求体。 */
+export interface PartitionDeviceRequest {
+  ticket: string;
+  operation_digest: string;
+}
+
 /* ------------------------------------------------------------------ *
  * 文件（§5 / §21.2）
  * ------------------------------------------------------------------ */
 
 export type FileKind = "file" | "directory" | "symlink" | "other";
+
+/** `POST /storage/pools/{id}/files/tasks`：后台复制/移动。 */
+export interface FileTaskRequest {
+  operation: "copy" | "move";
+  source: string;
+  destination: string;
+  overwrite?: boolean;
+}
 
 export interface FileEntry {
   name: string;
@@ -605,6 +619,8 @@ export const ENDPOINTS = {
   storagePoolDestroy: (id: string) => `/storage/pools/${enc(id)}/destroy`,
   storagePoolsPlan: "/storage/pools/plan",
   storageDeviceWipe: (stableId: string) => `/storage/devices/${enc(stableId)}/wipe`,
+  storageDevicePartition: (stableId: string) =>
+    `/storage/devices/${enc(stableId)}/partition`,
 
   /* 文件：以池为根，逻辑路径作为查询参数，避免把宿主机路径拼进 URL */
   files: (poolId: string, path: string) =>
@@ -616,6 +632,7 @@ export const ENDPOINTS = {
     `/storage/pools/${enc(poolId)}/files?path=${encodeURIComponent(path)}`,
   fileContent: (poolId: string, path: string) =>
     `/storage/pools/${enc(poolId)}/files/content?path=${encodeURIComponent(path)}`,
+  fileTasks: (poolId: string) => `/storage/pools/${enc(poolId)}/files/tasks`,
 
   /* 运行时 */
   runtime: "/runtime",

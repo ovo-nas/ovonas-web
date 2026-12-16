@@ -6,6 +6,7 @@ import {
   isEndpointMissing,
   listStorageDevices,
   listStoragePools,
+  partitionStorageDevice,
   taskIdOf,
   wipeStorageDevice,
 } from "../api/client";
@@ -16,7 +17,7 @@ import {
   type WipeLevel,
 } from "../api/endpoints";
 import { Icon } from "../components/Icon";
-import { Modal } from "../components/Modal";
+import { ConfirmDialog, Modal } from "../components/Modal";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -26,7 +27,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
-import { operationDigest, wipePlan } from "../lib/digest";
+import { operationDigest, partitionPlan, wipePlan } from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
 import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes } from "../lib/format";
@@ -118,6 +119,8 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
   const [wipeConfirm, setWipeConfirm] = useState("");
   const [wipeError, setWipeError] = useState<WipeError | null>(null);
   const [wipeBusy, setWipeBusy] = useState(false);
+  const [partitionTarget, setPartitionTarget] = useState<StorageDevice | null>(null);
+  const [partitionBusy, setPartitionBusy] = useState(false);
 
   const devicesQuery = useQuery({
     queryKey: ["storage", "devices"],
@@ -223,6 +226,56 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       }
     } finally {
       setWipeBusy(false);
+    }
+  };
+
+  const handlePartition = async () => {
+    if (!partitionTarget || partitionBusy) return;
+    const device = partitionTarget;
+    const stableId = device.stable_id;
+    if (!stableId) {
+      setNotice({ tone: "error", title: "缺少稳定标识", message: "该设备不能作为分区授权目标。" });
+      setPartitionTarget(null);
+      return;
+    }
+    setPartitionBusy(true);
+    setNotice(null);
+    try {
+      const plan = partitionPlan(stableId);
+      const digest = await operationDigest("storage.disk.partition", stableId, plan);
+      const authorized = await requestReauth({
+        op: "storage.disk.partition",
+        target: stableId,
+        actionLabel: `从零新建数据分区：${device.model ?? stableId}`,
+        summary: <>清空 GPT/MBR 分区表并创建 GPT + 单个 Linux 数据分区</>,
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      const result = await partitionStorageDevice(stableId, {
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      const nextTaskId = taskIdOf(result);
+      setPartitionTarget(null);
+      void devicesQuery.refetch();
+      if (nextTaskId) {
+        navigate(storageHash(null, nextTaskId));
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "分区任务已提交",
+          message: "请稍后刷新设备列表查看新分区。",
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setNotice({ tone: "error", title: "创建分区失败", message: `${error.message}（${error.code}）` });
+      } else {
+        setNotice({ tone: "error", title: "创建分区失败", message: "请求失败，请稍后重试。" });
+      }
+    } finally {
+      setPartitionBusy(false);
     }
   };
 
@@ -379,6 +432,17 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
                           >
                             {WIPE_LABELS.full_zero}
                           </button>
+                          {device.kind !== "partition" ? (
+                            <button
+                              type="button"
+                              className="button button--outline button--sm"
+                              onClick={() => setPartitionTarget(device)}
+                              disabled={wipeDisabled || partitionBusy}
+                              title={blockReason ?? "清空旧分区表并从零创建 GPT + Linux 数据分区"}
+                            >
+                              新建数据分区
+                            </button>
+                          ) : null}
                         </div>
                         {blockReason ? <div className="cell-sub">{blockReason}</div> : null}
                       </td>
@@ -581,6 +645,31 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
           </div>
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        open={partitionTarget !== null}
+        title={`新建数据分区：${partitionTarget?.model ?? "设备"}`}
+        danger
+        busy={partitionBusy}
+        confirmLabel={partitionBusy ? "提交中…" : "重新认证并创建分区"}
+        onCancel={() => {
+          if (!partitionBusy) setPartitionTarget(null);
+        }}
+        onConfirm={() => void handlePartition()}
+      >
+        {partitionTarget ? (
+          <div className="stack">
+            <p>
+              将清空 <code className="mono">{partitionTarget.stable_id}</code> 上已有的分区表，
+              并创建 GPT 分区表与一个使用整盘空间的 Linux 数据分区。
+            </p>
+            <p className="muted">
+              该操作会破坏设备上原有的分区/文件系统元数据，需要重新认证宿主机管理员；
+              新分区会出现在设备列表中，随后可用于创建存储池。
+            </p>
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

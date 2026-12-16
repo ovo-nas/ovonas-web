@@ -60,3 +60,8 @@ export function poolDeletePlan(poolId: string): Record<string, string> {
 export function wipePlan(stableId: string, level: string): Record<string, string> {
   return { level, stable_id: stableId };
 }
+
+
+export function partitionPlan(stableId: string): Record<string, string> {
+  return { kind: "partition_disk", device: stableId };
+}

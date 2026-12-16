@@ -26,12 +26,14 @@ import {
   type DestroyPoolRequest,
   type FileEntry,
   type FileListing,
+  type FileTaskRequest,
   type FileListResponse,
   type ListResponse,
   type NasGroup,
   type NasUser,
   type PlanIssue,
   type PoolAction,
+  type PartitionDeviceRequest,
   type PoolPlanRequest,
   type PoolPlanResponse,
   type ReauthRequest,
@@ -611,6 +613,17 @@ export function wipeStorageDevice(
   });
 }
 
+/** 从零整盘创建 GPT 分区表 + 单个 Linux 数据分区（高危后台任务）。 */
+export function partitionStorageDevice(
+  stableId: string,
+  payload: PartitionDeviceRequest,
+): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.storageDevicePartition(stableId), {
+    method: "POST",
+    body: payload,
+  });
+}
+
 /* ------------------------------------------------------------------ *
  * 文件
  * ------------------------------------------------------------------ */
@@ -668,6 +681,17 @@ export async function uploadFiles(
 
 export function deleteFile(poolId: string, path: string): Promise<void> {
   return request<void>(ENDPOINTS.fileDelete(poolId, path), { method: "DELETE" });
+}
+
+/** 提交后台复制/移动任务；返回任务引用，关闭页面也会继续执行。 */
+export function createFileTask(
+  poolId: string,
+  payload: FileTaskRequest,
+): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.fileTasks(poolId), {
+    method: "POST",
+    body: payload,
+  });
 }
 
 /* ------------------------------------------------------------------ *
