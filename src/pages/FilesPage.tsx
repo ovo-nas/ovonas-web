@@ -107,7 +107,13 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       if (poolId) {
         const result = await listFiles(poolId, currentPath, signal);
         const entries = result.entries
-          .filter((entry) => !(currentPath === "" && entry.name === "lost+found"))
+          .filter(
+            (entry) =>
+              !(
+                currentPath === "" &&
+                (entry.name === "lost+found" || entry.name === ".ovonas-trash")
+              ),
+          )
           .map((entry) => ({ ...entry, poolId }));
         return { pool: result.pool, path: result.path, entries };
       }
@@ -118,7 +124,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           try {
             const result = await listFiles(pool.id, "", signal);
             for (const entry of result.entries) {
-              if (entry.name === "lost+found") continue;
+              if (entry.name === "lost+found" || entry.name === ".ovonas-trash") continue;
               collected.push({ ...entry, poolId: pool.id, poolName: pool.name });
             }
           } catch (error) {
