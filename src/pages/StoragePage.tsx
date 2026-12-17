@@ -67,6 +67,36 @@ function noRetryOnMissing(failureCount: number, error: unknown): boolean {
   return !isEndpointMissing(error) && failureCount < 1;
 }
 
+function deviceKindLabel(kind: string | undefined): string {
+  switch (kind) {
+    case "disk":
+      return "磁盘";
+    case "partition":
+      return "分区";
+    case "virtual":
+      return "虚拟盘";
+    case "loop":
+      return "loop";
+    case "optical":
+      return "光驱";
+    default:
+      return kind ?? "设备";
+  }
+}
+
+function partitionBelongsTo(partition: StorageDevice, disk: StorageDevice): boolean {
+  if (partition.kind !== "partition") return false;
+  if (partition.id.startsWith(`${disk.id}-part`)) return true;
+  const diskName = disk.name ?? "";
+  const partName = partition.name ?? "";
+  if (!diskName || !partName.startsWith(diskName)) return false;
+  return /^(p)?\d+$/.test(partName.slice(diskName.length));
+}
+
+function partitionsOf(disk: StorageDevice, devices: StorageDevice[]): StorageDevice[] {
+  return devices.filter((item) => partitionBelongsTo(item, disk));
+}
+
 function DeviceProtection({ device }: { device: StorageDevice }) {
   if (device.system_disk) {
     return (
@@ -121,6 +151,7 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
   const [wipeBusy, setWipeBusy] = useState(false);
   const [partitionTarget, setPartitionTarget] = useState<StorageDevice | null>(null);
   const [partitionBusy, setPartitionBusy] = useState(false);
+  const [showVirtual, setShowVirtual] = useState(false);
 
   const devicesQuery = useQuery({
     queryKey: ["storage", "devices"],
@@ -136,6 +167,16 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
   const devices = devicesQuery.data ?? [];
   const pools = poolsQuery.data ?? [];
   const refreshing = devicesQuery.isFetching || poolsQuery.isFetching;
+  const physicalDisks = devices.filter(
+    (device) => device.kind !== "partition" && device.kind !== "loop" && device.kind !== "optical",
+  );
+  const virtualDevices = devices.filter(
+    (device) => device.kind === "loop" || device.kind === "optical",
+  );
+  const availableDisks = physicalDisks.filter(
+    (device) => !device.system_disk && !device.locked && !device.mounted && !device.in_use_by,
+  );
+  const protectedDisks = physicalDisks.filter((device) => !availableDisks.includes(device));
 
   const refresh = () => {
     void devicesQuery.refetch();
@@ -362,95 +403,176 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
             }
           />
         ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>设备</th>
-                  <th className="num">容量</th>
-                  <th>稳定标识</th>
-                  <th>SMART</th>
-                  <th>保护状态</th>
-                  <th className="actions-col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {devices.map((device) => {
+          <div className="device-layout">
+            <div className="device-section__head">
+              <div>
+                <h3 className="device-section__title">可用数据盘</h3>
+                <p className="card__hint">未挂载、未锁定，可直接新建分区或创建存储池。</p>
+              </div>
+              <span className="tag">{availableDisks.length} 块</span>
+            </div>
+
+            {availableDisks.length === 0 ? (
+              <div className="device-empty">
+                当前没有可直接操作的空闲磁盘；已挂载或属于存储池的设备在下方“受保护 / 使用中设备”中查看。
+              </div>
+            ) : (
+              <div className="device-grid">
+                {availableDisks.map((device) => {
                   const stable = deviceLabel(device);
                   const health = device.smart?.health;
-                  const blockReason = deviceBlockReason(device);
-                  const wipeDisabled = blockReason !== null || wipeBusy;
+                  const partitions = partitionsOf(device, devices);
                   return (
-                    <tr key={device.id}>
-                      <td>
-                        <div className="cell-main">{device.model ?? "未知型号"}</div>
-                        <div className="cell-sub mono">
-                          {device.name ?? device.path ?? device.id}
-                          {device.filesystem ? ` · ${device.filesystem}` : ""}
-                          {device.mounted ? " · 已挂载" : ""}
+                    <article className="device-card" key={device.id}>
+                      <header className="device-card__head">
+                        <div className="device-card__identity">
+                          <div className="device-card__title">{device.model ?? "未知型号"}</div>
+                          <div className="device-card__meta mono">
+                            {device.name ?? device.path ?? device.id}
+                            <span className="tag tag--inline">{deviceKindLabel(device.kind)}</span>
+                          </div>
                         </div>
-                      </td>
-                      <td className="num">{formatBytes(device.size_bytes)}</td>
-                      <td>
-                        <span className="mono cell-wrap">{stable}</span>
-                        {device.stable_id_kind ? (
-                          <div className="cell-sub">{device.stable_id_kind}</div>
-                        ) : null}
-                      </td>
-                      <td>
+                        <div className="device-card__size">{formatBytes(device.size_bytes)}</div>
+                      </header>
+
+                      <div className="device-card__badges">
                         <StatusBadge tone={smartTone(health)} title={device.smart?.message ?? undefined}>
-                          {smartLabel(health)}
+                          SMART {smartLabel(health)}
                         </StatusBadge>
                         {device.smart?.temperature_celsius !== null &&
                         device.smart?.temperature_celsius !== undefined ? (
-                          <div className="cell-sub">{device.smart.temperature_celsius} °C</div>
+                          <span className="tag">{device.smart.temperature_celsius} °C</span>
                         ) : null}
-                      </td>
-                      <td>
-                        <DeviceProtection device={device} />
-                        {device.lock_reason ? (
-                          <div className="cell-sub">{device.lock_reason}</div>
-                        ) : null}
-                      </td>
-                      <td className="actions-col">
-                        <div className="button-row">
-                          <button
-                            type="button"
-                            className="button button--outline button--sm"
-                            onClick={() => openWipe(device, "signatures")}
-                            disabled={wipeDisabled}
-                            title={blockReason ?? "只擦除文件系统 / 分区表签名（需要重新认证）"}
-                          >
-                            {WIPE_LABELS.signatures}
-                          </button>
-                          <button
-                            type="button"
-                            className="button button--danger button--sm"
-                            onClick={() => openWipe(device, "full_zero")}
-                            disabled={wipeDisabled}
-                            title={blockReason ?? "整盘写零（需要输入稳定标识 + 重新认证）"}
-                          >
-                            {WIPE_LABELS.full_zero}
-                          </button>
-                          {device.kind !== "partition" ? (
-                            <button
-                              type="button"
-                              className="button button--outline button--sm"
-                              onClick={() => setPartitionTarget(device)}
-                              disabled={wipeDisabled || partitionBusy}
-                              title={blockReason ?? "清空旧分区表并从零创建 GPT + Linux 数据分区"}
-                            >
-                              新建数据分区
-                            </button>
-                          ) : null}
+                        <span className="tag">未分区</span>
+                      </div>
+
+                      <div className="device-card__stable mono" title="稳定标识">
+                        {stable}
+                      </div>
+
+                      {partitions.length > 0 ? (
+                        <div className="partition-list">
+                          <div className="partition-list__title">分区（{partitions.length}）</div>
+                          {partitions.map((partition) => (
+                            <div className="partition-row" key={partition.id}>
+                              <div className="partition-row__main">
+                                <span className="mono partition-row__name">{partition.name}</span>
+                                <span className="cell-sub">
+                                  {partition.filesystem ??
+                                    (partition.filesystem_uuid ? "已有文件系统" : "未格式化")}
+                                  {partition.filesystem_uuid ? ` · ${partition.filesystem_uuid}` : ""}
+                                </span>
+                              </div>
+                              <span className="partition-row__size">{formatBytes(partition.size_bytes)}</span>
+                            </div>
+                          ))}
                         </div>
-                        {blockReason ? <div className="cell-sub">{blockReason}</div> : null}
-                      </td>
-                    </tr>
+                      ) : null}
+
+                      <footer className="device-card__actions">
+                        <button
+                          type="button"
+                          className="button button--solid button--sm"
+                          onClick={() => setPartitionTarget(device)}
+                          disabled={partitionBusy || wipeBusy}
+                          title="清空旧分区表并从零创建 GPT + Linux 数据分区"
+                        >
+                          <Icon name="plus" size={14} /> 新建数据分区
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={() => openWipe(device, "signatures")}
+                          disabled={wipeBusy}
+                          title="只擦除文件系统 / 分区表签名"
+                        >
+                          擦除签名
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--danger button--sm"
+                          onClick={() => openWipe(device, "full_zero")}
+                          disabled={wipeBusy}
+                          title="整盘写零（需要输入稳定标识并重新认证）"
+                        >
+                          完全清零
+                        </button>
+                      </footer>
+                    </article>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
+
+            {protectedDisks.length > 0 ? (
+              <details className="device-more">
+                <summary>
+                  受保护 / 使用中设备（{protectedDisks.length}）
+                  <span className="muted"> · 系统盘、已挂载或已被池占用的磁盘</span>
+                </summary>
+                <div className="device-grid device-grid--protected">
+                  {protectedDisks.map((device) => {
+                    const stable = deviceLabel(device);
+                    const partitions = partitionsOf(device, devices);
+                    return (
+                      <article className="device-card device-card--protected" key={device.id}>
+                        <header className="device-card__head">
+                          <div className="device-card__identity">
+                            <div className="device-card__title">{device.model ?? "未知型号"}</div>
+                            <div className="device-card__meta mono">
+                              {device.name ?? device.path ?? device.id}
+                              <span className="tag tag--inline">{deviceKindLabel(device.kind)}</span>
+                            </div>
+                          </div>
+                          <div className="device-card__size">{formatBytes(device.size_bytes)}</div>
+                        </header>
+                        <div className="device-card__badges">
+                          <DeviceProtection device={device} />
+                          {partitions.length > 0 ? (
+                            <span className="tag">{partitions.length} 个分区</span>
+                          ) : null}
+                          {device.filesystem ? <span className="tag">{device.filesystem}</span> : null}
+                        </div>
+                        <div className="device-card__stable mono" title="稳定标识">
+                          {stable}
+                        </div>
+                        {device.lock_reason || deviceBlockReason(device) ? (
+                          <p
+                            className="device-card__reason"
+                            title={device.lock_reason ?? deviceBlockReason(device) ?? undefined}
+                          >
+                            {device.lock_reason ?? deviceBlockReason(device)}
+                          </p>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              </details>
+            ) : null}
+
+            {virtualDevices.length > 0 ? (
+              <div className="device-virtual">
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setShowVirtual((current) => !current)}
+                >
+                  {showVirtual ? "隐藏" : "显示"} loop / 光驱设备（{virtualDevices.length}）
+                </button>
+                {showVirtual ? (
+                  <div className="device-virtual__list">
+                    {virtualDevices.map((device) => (
+                      <div className="device-virtual__row" key={device.id}>
+                        <span className="mono">{device.name ?? device.id}</span>
+                        <span>{deviceKindLabel(device.kind)}</span>
+                        <span>{formatBytes(device.size_bytes)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
       </section>

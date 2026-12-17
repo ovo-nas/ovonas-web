@@ -54,7 +54,7 @@ export interface SmartSummary {
   message?: string | null;
 }
 
-export type DeviceKind = "disk" | "partition" | "virtual" | "loop" | "unknown";
+export type DeviceKind = "disk" | "partition" | "virtual" | "loop" | "optical" | "unknown";
 
 export type StableIdKind = "by_id" | "partuuid" | "uuid";
 
@@ -84,6 +84,8 @@ export interface StorageDevice {
   lock_reason?: string | null;
   mounted?: boolean;
   filesystem?: string | null;
+  /** 设备或分区上现有文件系统的 UUID（未挂载也可能存在）。 */
+  filesystem_uuid?: string | null;
   /** 被哪个存储池占用（名称或 id）。 */
   in_use_by?: string | null;
 }
