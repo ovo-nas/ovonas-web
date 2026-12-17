@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -35,7 +35,7 @@ import {
   wipePlan,
 } from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
-import { TaskProgress } from "../components/TaskProgress";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatBytes } from "../lib/format";
 import { capacityPercent, deviceBlockReason, deviceLabel, memberId } from "../lib/storage";
 import {
@@ -150,6 +150,7 @@ function CapacityCell({ pool }: { pool: StoragePool }) {
 
 export function StoragePage({ taskId = null }: { taskId?: string | null }) {
   const { requestReauth } = useReauth();
+  const { trackTask } = useTaskTips();
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [wipeTarget, setWipeTarget] = useState<WipeTarget | null>(null);
   const [wipeConfirm, setWipeConfirm] = useState("");
@@ -191,6 +192,16 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
     void devicesQuery.refetch();
     void poolsQuery.refetch();
   };
+
+  useEffect(() => {
+    if (!taskId) return;
+    trackTask(taskId, {
+      onSettled: () => {
+        void devicesQuery.refetch();
+        void poolsQuery.refetch();
+      },
+    });
+  }, [taskId, trackTask]);
 
   const openWipe = (device: StorageDevice, level: WipeLevel) => {
     setWipeTarget({ device, level });
@@ -251,7 +262,13 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       void devicesQuery.refetch();
 
       if (nextTaskId) {
-        navigate(storageHash(null, nextTaskId));
+        trackTask(nextTaskId, {
+          onSettled: () => {
+            void devicesQuery.refetch();
+            void poolsQuery.refetch();
+          },
+        });
+        navigate(storageHash());
       } else {
         setNotice({
           tone: "ok",
@@ -302,7 +319,8 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       const result = await runPoolAction(pool.id, "unmount");
       const nextTaskId = taskIdOf(result);
       if (nextTaskId) {
-        navigate(storageHash(null, nextTaskId));
+        trackTask(nextTaskId, { onSettled: () => refresh() });
+        navigate(storageHash());
       } else {
         setNotice({
           tone: "ok",
@@ -374,7 +392,8 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       setDestroyTarget(null);
       setDestroyName("");
       if (nextTaskId) {
-        navigate(storageHash(null, nextTaskId));
+        trackTask(nextTaskId, { onSettled: () => refresh() });
+        navigate(storageHash());
       } else {
         setNotice({
           tone: "ok",
@@ -422,29 +441,6 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       />
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
-
-      {taskId ? (
-        <section className="card">
-          <div className="card__head">
-            <div>
-              <h2 className="card__title">任务进度</h2>
-              <p className="card__hint">
-                擦除与创建任务在后台执行；刷新页面或稍后从同一链接打开都会继续查询。
-              </p>
-            </div>
-            <a className="text-link" href={storageHash()}>
-              <Icon name="close" size={14} /> 收起
-            </a>
-          </div>
-          <TaskProgress
-            taskId={taskId}
-            onSettled={() => {
-              void devicesQuery.refetch();
-              void poolsQuery.refetch();
-            }}
-          />
-        </section>
-      ) : null}
 
       <section className="card">
         <div className="card__head">

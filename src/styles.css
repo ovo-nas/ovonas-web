@@ -3100,13 +3100,23 @@ input[type="radio"]:disabled {
   animation: toast-progress 2s linear forwards;
 }
 
-.task-float {
+.task-tips {
   position: fixed;
   right: 22px;
   bottom: 22px;
   z-index: 1080;
   width: min(360px, calc(100vw - 44px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.task-float {
+  position: relative;
+  width: 100%;
   padding: 10px 12px;
+  pointer-events: auto;
   background: var(--panel);
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -3130,8 +3140,9 @@ input[type="radio"]:disabled {
   height: 5px;
 }
 
-.has-task-float .undo-toast {
-  bottom: 116px;
+.has-task-float .undo-toast,
+.has-task-tips .undo-toast {
+  bottom: calc(var(--task-tips-height, 0px) + 34px);
 }
 
 .reauth-summary {

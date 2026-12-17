@@ -34,7 +34,7 @@ import {
   poolDestroyPlan,
 } from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
-import { TaskProgress } from "../components/TaskProgress";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatBytes, formatDateTime, formatPercent } from "../lib/format";
 import { capacityPercent, memberId, memberObject } from "../lib/storage";
 import { poolStatusLabel, poolStatusTone, smartLabel, smartTone } from "../lib/status";
@@ -75,21 +75,15 @@ function memberRows(pool: StoragePool): PoolMember[] {
 
 export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const { requestReauth } = useReauth();
+  const { trackTask } = useTaskTips();
   const [busy, setBusy] = useState<PoolAction | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(taskId);
-
   const [destroyOpen, setDestroyOpen] = useState(false);
   const [destroyName, setDestroyName] = useState("");
   const [destroyBusy, setDestroyBusy] = useState(false);
   const [destroyError, setDestroyError] = useState<string | null>(null);
 
   const [deleted, setDeleted] = useState(false);
-
-  // 地址栏里的 task 参数是唯一事实来源：前进/后退、刷新都能恢复。
-  useEffect(() => {
-    setActiveTaskId(taskId);
-  }, [taskId]);
 
   const detailQuery = useQuery({
     queryKey: ["storage", "pool", poolId],
@@ -117,21 +111,10 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
     [refreshAll],
   );
 
-  // 池记录可能已被销毁任务删除，但任务本身还需要能继续查看。
-  const orphanTaskCard = activeTaskId ? (
-    <section className="card">
-      <div className="card__head">
-        <div>
-          <h2 className="card__title">任务进度</h2>
-          <p className="card__hint">存储池详情暂不可用，任务仍在后台执行。</p>
-        </div>
-        <a className="text-link" href={storageHash()}>
-          <Icon name="close" size={14} /> 收起
-        </a>
-      </div>
-      <TaskProgress taskId={activeTaskId} onSettled={handleTaskSettled} />
-    </section>
-  ) : null;
+  useEffect(() => {
+    if (!taskId) return;
+    trackTask(taskId, { onSettled: handleTaskSettled });
+  }, [taskId, trackTask, handleTaskSettled]);
 
   const fallback = poolsQuery.data?.find((pool) => pool.id === poolId);
   const pool: StoragePool | undefined = detailQuery.data ?? fallback;
@@ -180,7 +163,6 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
             description="详情接口需要返回成员设备、Data/Metadata profile 与容量。"
             onRetry={refreshAll}
           />
-          {orphanTaskCard}
         </div>
       );
     }
@@ -194,7 +176,6 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
           hint="它可能已被删除，或列表与详情接口返回的 id 不一致。"
           onRetry={refreshAll}
         />
-        {orphanTaskCard}
       </div>
     );
   }
@@ -205,8 +186,8 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const isBtrfs = pool.filesystem === "btrfs";
 
   const showTask = (nextTaskId: string) => {
-    setActiveTaskId(nextTaskId);
-    navigate(storageHash(pool.id, nextTaskId));
+    trackTask(nextTaskId, { onSettled: handleTaskSettled });
+    navigate(storageHash(pool.id));
   };
 
   const runAction = async (action: PoolAction) => {
@@ -468,23 +449,6 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
       </section>
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
-
-      {activeTaskId ? (
-        <section className="card">
-          <div className="card__head">
-            <div>
-              <h2 className="card__title">任务进度</h2>
-              <p className="card__hint">
-                按 task_id 查询；刷新本页或稍后从同一链接打开都会继续显示。
-              </p>
-            </div>
-            <a className="text-link" href={storageHash(pool.id)}>
-              <Icon name="close" size={14} /> 收起
-            </a>
-          </div>
-          <TaskProgress taskId={activeTaskId} onSettled={handleTaskSettled} />
-        </section>
-      ) : null}
 
       <section className="card">
         <div className="card__head">

@@ -28,7 +28,8 @@ import {
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
 import { StatusBadge } from "../components/StatusBadge";
-import { TaskProgress, poolIdFromTask } from "../components/TaskProgress";
+import { poolIdFromTask } from "../components/TaskProgress";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatBytes } from "../lib/format";
 import { smartLabel, smartTone } from "../lib/status";
 import {
@@ -121,6 +122,7 @@ export function StorageNewPage({ taskId }: { taskId: string | null }) {
 /** 刷新后按 task_id 继续查看创建任务。 */
 function StorageCreateTaskPage({ taskId }: { taskId: string }) {
   const queryClient = useQueryClient();
+  const { trackTask } = useTaskTips();
   const [createdPoolId, setCreatedPoolId] = useState<string | null>(null);
 
   const handleSettled = useCallback(
@@ -131,6 +133,10 @@ function StorageCreateTaskPage({ taskId }: { taskId: string }) {
     },
     [queryClient],
   );
+
+  useEffect(() => {
+    trackTask(taskId, { onSettled: handleSettled });
+  }, [taskId, trackTask, handleSettled]);
 
   return (
     <div className="stack">
@@ -146,15 +152,6 @@ function StorageCreateTaskPage({ taskId }: { taskId: string }) {
       />
 
       <section className="card">
-        <div className="card__head">
-          <div>
-            <h2 className="card__title">任务进度</h2>
-            <p className="card__hint">
-              本页记录 task_id，刷新或稍后从历史链接打开都会继续查询同一个任务。
-            </p>
-          </div>
-        </div>
-        <TaskProgress taskId={taskId} label="创建存储池" onSettled={handleSettled} />
         <div className="button-row">
           <a className="button button--outline" href={storageHash()}>
             查看存储池列表
@@ -177,6 +174,7 @@ function StorageCreateTaskPage({ taskId }: { taskId: string }) {
 function StorageWizard() {
   const { requestReauth } = useReauth();
   const queryClient = useQueryClient();
+  const { trackTask } = useTaskTips();
 
   const [name, setName] = useState("");
   const [filesystem, setFilesystem] = useState<FilesystemKind>("btrfs");
@@ -366,8 +364,9 @@ function StorageWizard() {
         return;
       }
 
+      trackTask(taskId);
       await queryClient.invalidateQueries({ queryKey: ["storage", "pools"] });
-      navigate(storageNewHash(taskId));
+      navigate(storageHash());
     } catch (error) {
       if (isEndpointMissing(error)) {
         setNotice({

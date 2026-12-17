@@ -20,6 +20,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { StatusBadge } from "../components/StatusBadge";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatDateTime } from "../lib/format";
 import { containerLabel, containerTone } from "../lib/status";
 import { storeHash } from "../routes";
@@ -27,6 +28,7 @@ import { storeHash } from "../routes";
 const POLL_MS = 10_000;
 
 export function DockerPage() {
+  const { trackTask } = useTaskTips();
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [installOpen, setInstallOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -54,17 +56,15 @@ export function DockerPage() {
     setNotice(null);
     try {
       const result = await installRuntime({ runtime: "docker" });
-      setNotice({
-        tone: "ok",
-        title: "Docker 安装任务已提交",
-        message: result.task_id ? (
-          <>
-            任务 <code>{result.task_id}</code> 由 Task Manager 异步执行；已安装的环境不会被覆盖。
-          </>
-        ) : (
-          "安装任务已提交。"
-        ),
-      });
+      if (result.task_id) {
+        trackTask(result.task_id);
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "Docker 安装任务已提交",
+          message: "安装任务已提交。",
+        });
+      }
       setInstallOpen(false);
       void runtimeQuery.refetch();
     } catch (error) {

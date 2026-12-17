@@ -60,7 +60,6 @@ import type {
   SessionResponse,
   SystemInfo,
   Task,
-  TaskListResponse,
 } from "./types";
 
 const API_BASE = "/api/v1";
@@ -425,9 +424,32 @@ export function getSystemInfo(signal?: AbortSignal): Promise<SystemInfo> {
 }
 
 /** 任务列表；兼容 Core 直接返回数组的早期实现。 */
+type TaskListOrArray = Task[] | { items?: Task[]; tasks?: Task[] };
+
+function normalizeTaskList(result: TaskListOrArray): Task[] {
+  if (Array.isArray(result)) return result;
+  return result.items ?? result.tasks ?? [];
+}
+
 export async function listTasks(signal?: AbortSignal): Promise<Task[]> {
-  const result = await request<TaskListResponse | Task[]>(ENDPOINTS.tasks, { signal });
-  return Array.isArray(result) ? result : result.tasks;
+  const result = await request<TaskListOrArray>(ENDPOINTS.tasks, { signal });
+  return normalizeTaskList(result);
+}
+
+/** 查询所有仍未结束的任务（queued + running），用于页面加载后恢复右下角提示。 */
+export async function listActiveTasks(signal?: AbortSignal): Promise<Task[]> {
+  const [running, queued] = await Promise.all([
+    request<TaskListOrArray>(`${ENDPOINTS.tasks}?status=running&limit=200`, { signal }),
+    request<TaskListOrArray>(`${ENDPOINTS.tasks}?status=queued&limit=200`, { signal }),
+  ]);
+  const seen = new Set<string>();
+  const tasks: Task[] = [];
+  for (const task of [...normalizeTaskList(running), ...normalizeTaskList(queued)]) {
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    tasks.push(task);
+  }
+  return tasks;
 }
 
 /** `GET /tasks/{id}`；兼容裸任务对象与 `{ task }` 包装。 */

@@ -20,6 +20,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatDateTime } from "../lib/format";
 import { navigate, storeHash } from "../routes";
 
@@ -41,6 +42,7 @@ function initialOf(name: string): string {
 
 export function StorePage({ appId }: StorePageProps) {
   const { requestReauth } = useReauth();
+  const { trackTask } = useTaskTips();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
@@ -112,17 +114,11 @@ export function StorePage({ appId }: StorePageProps) {
         repository: selected.repository ?? undefined,
         commit: selected.commit ?? undefined,
       });
-      setNotice({
-        tone: "ok",
-        title: "安装任务已提交",
-        message: result.task_id ? (
-          <>
-            任务 <code>{result.task_id}</code> 已进入队列。部署前会固定仓库 commit，并展示最终 Compose 与风险。
-          </>
-        ) : (
-          "任务已进入队列。部署前会固定仓库 commit，并展示最终 Compose 与风险。"
-        ),
-      });
+      if (result.task_id) {
+        trackTask(result.task_id);
+      } else {
+        setNotice({ tone: "ok", title: "安装任务已提交", message: "任务已进入队列。" });
+      }
       void appsQuery.refetch();
       void detailQuery.refetch();
     } catch (error) {

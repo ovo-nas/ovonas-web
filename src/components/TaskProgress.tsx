@@ -22,6 +22,27 @@ interface TaskProgressProps {
   compact?: boolean;
 }
 
+const TASK_KIND_LABELS: Record<string, string> = {
+  "storage.pool.create": "创建存储池",
+  "storage.pool.import": "导入存储池",
+  "storage.pool.destroy": "删除存储池",
+  "storage.mount": "挂载存储池",
+  "storage.unmount": "卸载存储池",
+  "storage.filesystem.check": "校验文件系统",
+  "storage.disk.wipe": "擦除磁盘",
+  "storage.disk.partition": "创建分区",
+  "file.copy": "复制文件",
+  "file.move": "移动文件",
+  "runtime.install": "安装运行时",
+  "app.install": "安装应用",
+  "app.update": "更新应用",
+  "app.uninstall": "卸载应用",
+};
+
+function taskDisplayLabel(kind: string): string {
+  return TASK_KIND_LABELS[kind] ?? kind;
+}
+
 const POLL_INTERVAL_MS = 1_500;
 
 function clampPercent(value: number | undefined, fallback: number): number {
@@ -142,7 +163,7 @@ export function TaskProgress({
             >
               {taskStatusLabel(task.status)}
             </StatusBadge>
-            <span className="muted">{label ?? task.kind}</span>
+            <span className="muted">{label ?? taskDisplayLabel(task.kind)}</span>
           </div>
           {compact ? (
             <p className="cell-sub">

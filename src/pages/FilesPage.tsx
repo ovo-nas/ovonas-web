@@ -31,7 +31,7 @@ import {
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
 import { Select } from "../components/Select";
-import { TaskProgress } from "../components/TaskProgress";
+import { useTaskTips } from "../components/TaskTipsProvider";
 import { useUndo } from "../components/UndoProvider";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { filesHash } from "../routes";
@@ -105,6 +105,7 @@ interface TransferUndoRecord {
 export function FilesPage({ poolId, path }: FilesPageProps) {
   const { requestReauth } = useReauth();
   const { pushUndo } = useUndo();
+  const { trackTask } = useTaskTips();
   const currentPath = normalizePath(path);
   const uploadInput = useRef<HTMLInputElement>(null);
 
@@ -140,8 +141,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const [transferDest, setTransferDest] = useState("");
   const [transferOverwrite, setTransferOverwrite] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
-  const [transferTaskId, setTransferTaskId] = useState<string | null>(null);
-  const [transferTaskSettled, setTransferTaskSettled] = useState(false);
 
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
@@ -234,26 +233,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     lastClickedIndex.current = null;
     setNotice(null);
   }, [poolId, currentPath]);
-
-  useEffect(() => {
-    if (!transferTaskId || !transferTaskSettled) return;
-    const timer = window.setTimeout(() => {
-      setTransferTaskId(null);
-      setTransferTaskSettled(false);
-    }, 2000);
-    return () => window.clearTimeout(timer);
-  }, [transferTaskId, transferTaskSettled]);
-
-  useEffect(() => {
-    if (!transferTaskId) return;
-    document.body.classList.add("has-task-float");
-    return () => document.body.classList.remove("has-task-float");
-  }, [transferTaskId]);
-
-  const showTransferTask = (taskId: string) => {
-    setTransferTaskId(taskId);
-    setTransferTaskSettled(false);
-  };
 
   const toggleSelect = (entry: FileEntryWithPool) => {
     const key = entryKey(entry);
@@ -689,7 +668,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         if (firstError === null) firstError = error;
       }
     }
-    if (firstTask) showTransferTask(firstTask);
+    if (firstTask) trackTask(firstTask);
     if (undoRecords.length > 0) registerTransferUndo(undoRecords, clipboard.mode);
     if (firstError !== null && submitted === 0) {
       setNotice({ tone: "error", title: "粘贴失败", message: formatFileError(firstError) });
@@ -829,7 +808,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       }
       setTransferTarget(null);
       if (nextTaskId) {
-        showTransferTask(nextTaskId);
+        trackTask(nextTaskId);
       } else {
         setNotice({
           tone: "ok",
@@ -1251,30 +1230,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         </div>
 
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
-
-        {transferTaskId ? (
-          <div className="task-float">
-            {transferTaskSettled ? (
-              <span
-                key={transferTaskId}
-                className="task-detail-progress"
-                aria-hidden="true"
-              />
-            ) : null}
-            <TaskProgress
-              taskId={transferTaskId}
-              compact
-              onSettled={() => {
-                void listingQuery.refetch();
-                setTransferTaskSettled(true);
-              }}
-              onDismiss={() => {
-                setTransferTaskId(null);
-                setTransferTaskSettled(false);
-              }}
-            />
-          </div>
-        ) : null}
 
         {poolsQuery.isPending ? (
           <TableSkeleton rows={4} columns={4} label="正在读取存储池…" />

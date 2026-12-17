@@ -10,6 +10,7 @@ import { describeError } from "./api/messages";
 import type { SessionUser } from "./api/types";
 import { Layout } from "./components/Layout";
 import { ReauthProvider } from "./components/ReauthProvider";
+import { TaskTipsProvider } from "./components/TaskTipsProvider";
 import { UndoProvider } from "./components/UndoProvider";
 import { Dashboard } from "./pages/Dashboard";
 import { DockerPage } from "./pages/DockerPage";
@@ -183,7 +184,8 @@ export default function App() {
   return (
     <ReauthProvider>
       <UndoProvider>
-        <Layout
+        <TaskTipsProvider>
+          <Layout
         page={pageOfRoute(route) ?? "home"}
         title={titleOfRoute(route)}
         user={user}
@@ -191,8 +193,9 @@ export default function App() {
         loggingOut={loggingOut}
         wide={route.name === "files" || route.name === "recycle"}
       >
-          {renderPage(route, user)}
-        </Layout>
+            {renderPage(route, user)}
+          </Layout>
+        </TaskTipsProvider>
       </UndoProvider>
     </ReauthProvider>
   );
