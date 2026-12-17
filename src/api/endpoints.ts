@@ -517,7 +517,8 @@ export type ReauthOperation =
   | "user.create"
   | "user.delete"
   | "group.create"
-  | "group.delete";
+  | "group.delete"
+  | "audit.clear";
 
 export interface ReauthRequest {
   /** 宿主机用户名；缺省时后端使用当前登录名。 */
@@ -631,6 +632,8 @@ export const ENDPOINTS = {
   /* 审计：优先 `/audit/events`，兼容需求中的 `/audit` 别名 */
   auditEvents: (limit: number) => `/audit/events?limit=${limit}`,
   auditLegacy: (limit: number) => `/audit?limit=${limit}`,
+  auditQuery: (query: string) => `/audit/events?${query}`,
+  auditClear: "/audit/clear",
 
   /* 存储 */
   storageDevices: "/storage/devices",

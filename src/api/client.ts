@@ -921,5 +921,53 @@ export async function listAuditEvents(
   return itemsFrom<AuditEvent>(payload, ["items", "events"]);
 }
 
+export interface AuditQueryParams {
+  limit: number;
+  offset: number;
+  outcome?: string;
+  module?: string;
+  action?: string;
+}
+
+export interface AuditQueryResult {
+  items: AuditEvent[];
+  total: number;
+}
+
+export async function queryAuditEvents(
+  query: AuditQueryParams,
+  signal?: AbortSignal,
+): Promise<AuditQueryResult> {
+  const params = new URLSearchParams();
+  params.set("limit", String(query.limit));
+  params.set("offset", String(query.offset));
+  if (query.outcome) params.set("outcome", query.outcome);
+  if (query.module) params.set("module", query.module);
+  if (query.action) params.set("action", query.action);
+  const payload = await request<{ items?: AuditEvent[]; total?: number } | AuditEvent[]>(
+    ENDPOINTS.auditQuery(params.toString()),
+    { signal },
+  );
+  const items = itemsFrom<AuditEvent>(payload, ["items", "events"]);
+  const total =
+    !Array.isArray(payload) && typeof payload === "object" && payload !== null
+      ? typeof payload.total === "number"
+        ? payload.total
+        : items.length
+      : items.length;
+  return { items, total };
+}
+
+export async function clearAuditLogs(payload: {
+  ticket: string;
+  operation_digest: string;
+}): Promise<number> {
+  const result = await request<{ removed?: number }>(ENDPOINTS.auditClear, {
+    method: "POST",
+    body: payload,
+  });
+  return typeof result?.removed === "number" ? result.removed : 0;
+}
+
 /** 暴露给界面的列表响应形状（仅类型用途）。 */
 export type { ListResponse };

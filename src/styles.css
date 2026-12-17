@@ -3303,3 +3303,129 @@ body.marquee-selecting {
 .file-place-row--drop-after {
   box-shadow: inset 0 -2px 0 var(--ink);
 }
+
+/* 日志浏览器 */
+.logs-toolbar {
+  gap: 12px;
+}
+
+.logs-filters {
+  gap: 14px;
+}
+
+.logs-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.logs-filter .select__trigger {
+  min-width: 120px;
+}
+
+.logs-card {
+  padding: 14px 16px;
+}
+
+.logs-table-wrap {
+  max-height: calc(100vh - 330px);
+  min-height: 280px;
+  overflow: auto;
+}
+
+.logs-table td {
+  vertical-align: top;
+}
+
+.logs-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 2px 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.logs-total {
+  margin-right: auto;
+}
+
+.logs-pager {
+  gap: 4px;
+}
+
+.logs-page {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.logs-page:hover {
+  background: var(--hover);
+}
+
+.logs-page--active,
+.logs-page--active:hover {
+  background: var(--invert-bg);
+  border-color: var(--invert-bg);
+  color: var(--invert-fg);
+}
+
+.logs-page-ellipsis {
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.logs-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.logs-jump input {
+  width: 54px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+
+.archive-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--rail);
+}
+
+.archive-section__title {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.archive-section__gap {
+  margin-top: 6px;
+}
+
+.archive-section .select {
+  max-width: 220px;
+}
