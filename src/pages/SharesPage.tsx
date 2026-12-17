@@ -356,6 +356,7 @@ export function SharesPage() {
         onClose={creating ? () => undefined : () => setOpen(false)}
         title="新建共享"
         subtitle="保存后自动写入 Samba include 或更新 NFS exports"
+        size="md"
         footer={
           <>
             <button
@@ -512,7 +513,7 @@ export function SharesPage() {
           <div className="field-row">
             <div className="field">
               <span>允许的用户（不选表示全部）</span>
-              <div className="stack">
+              <div className="checkbox-list">
                 {users.length === 0 ? <span className="muted">暂无用户</span> : null}
                 {users.map((user) => (
                   <label className="checkbox" key={user.id}>
@@ -535,7 +536,7 @@ export function SharesPage() {
             </div>
             <div className="field">
               <span>允许的用户组（不选表示全部）</span>
-              <div className="stack">
+              <div className="checkbox-list">
                 {groups.length === 0 ? <span className="muted">暂无用户组</span> : null}
                 {groups.map((group) => (
                   <label className="checkbox" key={group.id}>
