@@ -158,7 +158,6 @@ export function StorePage({ appId }: StorePageProps) {
       <PageHeader
         eyebrow="应用商店"
         title="Compose Catalog"
-        lead="应用定义来自 Git 仓库；Compose YAML 是实际部署定义，ovoNAS 元数据只负责展示与用户配置。部署前固定 commit。"
         actions={
           <button
             type="button"

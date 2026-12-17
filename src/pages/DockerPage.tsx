@@ -62,7 +62,7 @@ export function DockerPage() {
             任务 <code>{result.task_id}</code> 由 Task Manager 异步执行；已安装的环境不会被覆盖。
           </>
         ) : (
-          "安装由 Task Manager 异步执行；已安装的环境不会被覆盖。"
+          "安装任务已提交。"
         ),
       });
       setInstallOpen(false);
@@ -120,7 +120,6 @@ export function DockerPage() {
       <PageHeader
         eyebrow="扩展应用"
         title="Docker 运行时"
-        lead="Core 不依赖容器运行时；没有 Docker 时存储、用户、文件与共享功能仍然可用，只有扩展应用被禁用。"
         actions={
           <button type="button" className="button button--outline" onClick={refresh} disabled={runtimeQuery.isFetching}>
             <Icon name="refresh" size={16} />

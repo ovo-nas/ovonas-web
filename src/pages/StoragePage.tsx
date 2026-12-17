@@ -272,7 +272,6 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       <PageHeader
         eyebrow="存储"
         title="设备与存储池"
-        lead="设备只读识别；系统盘与用途不明的磁盘会被锁定。存储池使用文件系统 UUID 与成员稳定标识，不依赖 /dev/sdX。"
         actions={
           <>
             <a className="button button--solid" href={storageNewHash()}>

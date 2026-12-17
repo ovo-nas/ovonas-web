@@ -87,7 +87,6 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="系统"
         title="设置与诊断"
-        lead="系统信息、服务状态、依赖检查与审计日志。原始配置只允许编辑 ovoNAS 自己生成的文件。"
         actions={
           <button type="button" className="button button--outline" onClick={refreshAll}>
             <Icon name="refresh" size={16} /> 刷新全部

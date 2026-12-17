@@ -290,7 +290,6 @@ export function UsersPage() {
       <PageHeader
         eyebrow="身份与权限"
         title="用户与用户组"
-        lead="ovoNAS 用户与宿主机 UID/GID 映射；共享权限在同一处配置。删除用户与创建用户都需要重新认证。"
         actions={
           <>
             <button

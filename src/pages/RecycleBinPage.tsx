@@ -180,7 +180,6 @@ export function RecycleBinPage() {
       <PageHeader
         eyebrow="文件管理"
         title="回收站"
-        lead="普通删除的文件与目录会按用户保存在各自存储池的回收站中；可随时恢复原位置，或经二次认证后永久删除。"
         actions={
           <button
             type="button"
@@ -199,7 +198,7 @@ export function RecycleBinPage() {
           <div>
             <h2 className="card__title">我的回收站</h2>
             <p className="card__hint">
-              共 {rows.length} 项 · 跨 {pools.length} 个存储池统一展示
+              共 {rows.length} 项
             </p>
           </div>
           <div className="toolbar">

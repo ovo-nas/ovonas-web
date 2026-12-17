@@ -138,7 +138,6 @@ function StorageCreateTaskPage({ taskId }: { taskId: string }) {
         back={{ href: storageHash(), label: "返回存储" }}
         eyebrow="创建存储池"
         title="创建任务"
-        lead="创建是分步高危操作：计划（不落盘）→ 重新认证 → 执行。任务在后台推进，关闭页面不会中断。"
         actions={
           <a className="button button--outline" href={storageNewHash()}>
             <Icon name="plus" size={16} /> 再创建一个
@@ -958,7 +957,6 @@ function StorageWizard() {
         back={{ href: storageHash(), label: "返回存储" }}
         eyebrow="创建存储池"
         title="创建向导"
-        lead="名称与文件系统 → 选设备 → 挂载路径 → Btrfs profile → 计划预览。计划只读；真正执行前需要宿主机管理员密码。"
       />
 
       <ol className="wizard-steps" aria-label="创建步骤">

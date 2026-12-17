@@ -204,7 +204,6 @@ export function SharesPage() {
       <PageHeader
         eyebrow="文件服务"
         title="文件共享"
-        lead="把存储池目录通过 SMB、WebDAV、FTP 或 NFS 暴露给客户端，并统一设置只读与访问范围。"
         actions={
           <button type="button" className="button button--outline" onClick={openCreate}>
             <Icon name="plus" size={16} /> 新建共享
@@ -355,7 +354,7 @@ export function SharesPage() {
         open={open}
         onClose={creating ? () => undefined : () => setOpen(false)}
         title="新建共享"
-        subtitle="保存后自动写入 Samba include 或更新 NFS exports"
+        subtitle="保存后自动应用"
         size="md"
         footer={
           <>

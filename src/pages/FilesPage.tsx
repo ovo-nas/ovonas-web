@@ -469,7 +469,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         actionLabel: `永久删除 ${items.length} 项`,
         summary: (
           <>
-            将永久删除选中的 {items.length} 个项目（可跨存储池）。
+            将永久删除选中的 {items.length} 个项目。
             <br />
             永久删除不会进入回收站，无法恢复。
           </>
@@ -554,7 +554,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       setNotice({
         tone: "ok",
         title: "后台任务已提交",
-        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}（支持跨存储池）。`,
+        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}。`,
       });
       void listingQuery.refetch();
     }
@@ -716,7 +716,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       <PageHeader
         eyebrow="文件管理"
         title="文件浏览器"
-        lead="统一展示所有存储池中的文件夹。支持 Ctrl/Shift 多选、Ctrl+A 全选、Ctrl+C/X/V 复制/剪切/粘贴（可跨存储池）、Delete 移入回收站、Shift+Delete 永久删除；所有文件操作经 Helper 以目标 UID/GID 执行。"
         actions={
           <button
             type="button"
@@ -845,7 +844,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             <div className="card__head">
               <div>
                 <h2 className="card__title">后台文件任务</h2>
-                <p className="card__hint">任务在 Core 后台执行；页面刷新或关闭不影响进度。</p>
+                <p className="card__hint">后台任务</p>
               </div>
               <button
                 type="button"
@@ -959,7 +958,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 title={atRoot ? "还没有文件夹" : "目录为空"}
                 description={
                   atRoot
-                    ? "新建文件夹时选择存储池，即可在同一处统一管理所有池的文件夹。"
+                    ? "请选择存储池后创建文件夹。"
                     : "可以上传文件或新建子目录；所有写入都会以当前用户的 UID/GID 落盘。"
                 }
                 action={
@@ -1254,7 +1253,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         open={transferTarget !== null}
         onClose={transferBusy ? () => undefined : () => setTransferTarget(null)}
         title="后台复制 / 移动"
-        subtitle="操作在 Core 后台任务中执行，不阻塞页面；完成后可在任务进度中查看结果"
+        subtitle="后台执行"
         footer={
           <>
             <button
@@ -1332,9 +1331,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               />
               <span>目标已存在时允许覆盖/合并</span>
             </label>
-            <p className="muted">
-              后台复制目前仅在同一个存储池内进行，遇到符号链接会失败关闭。
-            </p>
+
           </div>
         ) : null}
       </Modal>

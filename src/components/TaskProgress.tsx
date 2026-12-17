@@ -112,7 +112,7 @@ export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgre
       <ErrorPanel
         error={error ?? new Error("任务响应为空")}
         title="无法读取任务进度"
-        hint="任务仍在后台执行；刷新页面会按同一个 task_id 继续查询。"
+        hint="任务仍在后台执行。"
         onRetry={() => void query.refetch()}
       />
     );
@@ -219,11 +219,6 @@ export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgre
         </div>
       ) : null}
 
-      {!terminal ? (
-        <p className="muted">
-          进度由 Task Manager 推进，通常每 1.5 秒刷新一次；关闭页面不会中断任务。
-        </p>
-      ) : null}
     </div>
   );
 }
