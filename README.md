@@ -1,10 +1,17 @@
 # ovoNAS Web UI
 
-ovoNAS 管理界面的前端骨架（P0）：登录页 + 系统信息页，React 19 + TypeScript + Vite 7 + TanStack Query 5。
+ovoNAS 管理界面：React 19 + TypeScript + Vite 7 + TanStack Query 5。构建产物 `dist/` 由 Core 从 `/usr/lib/ovonas/web` 托管，生产环境不需要 Node 或独立 Web 服务器。
 
-本目录**只做静态资源**。构建产物 `dist/` 随后端一起发布，由 Core 从
-`/usr/lib/ovonas/web`（`config.toml` 的 `web.dist_dir`）直接托管；生产环境不需要
-Node，也不需要单独的 Web 服务器。
+## 设计语言
+
+- 全宽内容工作区：文件管理与设置采用 `content--wide`，主区域占满可用宽度；应用外壳固定在视口高度，页面内部滚动。
+- 内部侧栏：文件管理左侧「常用位置 / 固定文件夹 / 存储池」；设置左侧「系统（关于、日志）/ 管理（用户、存储）」。
+- 视觉：无 UI 组件库、无渐变/装饰性动效；主题切换跟随系统并可手动切换，深色模式低对比深灰。
+- 右下角提示统一管理：
+  - 任务提示：未结束任务在刷新后从 Core `/tasks?status=running|queued` 恢复；结束后显示约 2 秒读条并隐藏。
+  - 撤销提示：普通操作显示约 2 秒读条，提示隐藏后仍可用 `Ctrl+Z` 撤销。
+  - 操作提示 `Notice`：右下角固定、约 2 秒自动隐藏；三类提示按高度自动堆叠避让。
+- 自定义组件：`Select`（Portal 下拉）、`ContextMenu`（Portal 右键菜单）、`Modal`（焦点圈定/Esc/滚动锁）、`TaskProgress`（完整/紧凑）。
 
 ## 目录
 
@@ -12,94 +19,103 @@ Node，也不需要单独的 Web 服务器。
 web/
 ├── index.html
 ├── package.json
-├── vite.config.ts          # dev proxy: /api → https://127.0.0.1:8443（secure:false）
+├── vite.config.ts
 ├── tsconfig.json
 ├── tsconfig.node.json
 └── src/
-    ├── main.tsx            # QueryClient + 挂载
-    ├── App.tsx             # 极简 hash 路由 + 会话恢复
-    ├── styles.css          # 深色 NAS 风格，无 UI 库
+    ├── main.tsx                     # QueryClientProvider + App
+    ├── App.tsx                      # Hash 路由、会话恢复、Provider 装配
+    ├── routes.ts                    # 路由解析、导航、hash 助手
+    ├── styles.css                   # 全局主题、布局、响应式与组件样式
     ├── api/
-    │   ├── client.ts       # fetch 封装：Cookie、CSRF、problem+json、401 处理
-    │   ├── messages.ts     # 机器码 → 中文文案
-    │   └── types.ts        # Problem / SystemInfo / Task 等共享类型
+    │   ├── client.ts                # fetch 封装：Cookie/CSRF/ticket、problem+json、401
+    │   ├── endpoints.ts             # 路径与 DTO 类型
+    │   ├── messages.ts              # 错误码文案
+    │   └── types.ts                 # SystemInfo / Task / Session 等类型
     ├── components/
-    │   ├── Layout.tsx
-    │   └── StatusBadge.tsx
-    ├── lib/format.ts
+    │   ├── Layout.tsx               # 全局侧栏 + 顶栏 + 内容滚动区
+    │   ├── FileWorkspace.tsx        # 文件内部侧栏 + 固定文件夹拖放
+    │   ├── ReauthProvider.tsx       # 二次认证弹窗与票据
+    │   ├── UndoProvider.tsx         # 撤销栈与右下角提示
+    │   ├── TaskTipsProvider.tsx     # 全局任务提示（刷新恢复）
+    │   ├── TaskProgress.tsx         # 任务进度/紧凑模式/类型中文名
+    │   ├── ContextMenu.tsx          # 右键菜单
+    │   ├── Modal.tsx                # Modal / ConfirmDialog
+    │   ├── Notice.tsx               # 右下角操作提示
+    │   ├── Select.tsx               # 自定义下拉
+    │   ├── PageState.tsx            # 空态/错误/待实现/骨架屏
+    │   ├── StatusBadge.tsx / Icon.tsx / PageHeader.tsx / ThemeToggle.tsx
+    ├── lib/
+    │   ├── digest.ts                # 与 Rust 一致的 operationDigest
+    │   ├── fileDrag.ts              # 文件拖拽数据与内存兜底
+    │   ├── pinned.ts                # 固定文件夹 localStorage 同步
+    │   ├── format.ts / status.ts / storage.ts
     └── pages/
-        ├── Login.tsx
-        ├── Dashboard.tsx
-        └── NotFound.tsx
+        ├── Login.tsx / SetupPage.tsx / Dashboard.tsx / NotFound.tsx
+        ├── FilesPage.tsx / RecycleBinPage.tsx
+        ├── SharesPage.tsx / DockerPage.tsx / StorePage.tsx
+        ├── StoragePage.tsx / StorageDetailPage.tsx / StorageNewPage.tsx
+        ├── UsersPage.tsx（可嵌入设置）
+        ├── SettingsPage.tsx         # 设置壳：关于/日志/用户/存储
+        └── settings/
+            ├── SettingsShell.tsx
+            ├── SettingsAbout.tsx    # 系统信息/服务状态/依赖检查
+            └── SettingsLogs.tsx     # 日志浏览器 + 归档设置弹窗
 ```
+
+## 路由
+
+| Hash | 页面 |
+|---|---|
+| `#/login` / `#/dashboard` | 登录 / 主页 |
+| `#/files?pool=&path=` | 文件管理（无 pool 为所有存储池统一根视图） |
+| `#/recycle` | 回收站（设置布局外的兼容旧入口，内部位置栏仍显示） |
+| `#/shares`、`#/docker`、`#/store/{app}` | 文件共享、Docker 运行时、应用商店 |
+| `#/settings/about` | 关于：系统信息/服务状态/依赖检查 |
+| `#/settings/logs` | 日志：结果/类别筛选、分页、清空、归档设置弹窗 |
+| `#/settings/users` | 用户与用户组 |
+| `#/settings/storage`、`/storage/{poolId}`、`/storage/new` | 存储设备/存储池、详情、创建向导 |
+| `#/storage...`、`#/users` | 旧地址兼容到设置对应子页 |
+
+## 主要交互
+
+- 文件管理：`Ctrl/Shift` 多选、`Ctrl+A` 全选、`Ctrl+C/X/V` 复制/剪切/粘贴、`Delete` 进回收站、`Shift+Delete` 永久删除、`Ctrl+Z` 撤销、框选、拖拽移动、固定文件夹拖入/上下排序/取消、右键菜单、双击空白打开目录/下载文件。
+- 回收站：统一视图、恢复、永久删除、按池清空；恢复/删除改变后自动刷新。
+- 设置：全宽工作区；关于/日志/用户/存储子页嵌入时隐藏重复页头；日志表格内部滚动、分页栏贴底常驻。
+- 认证：会话 Cookie + CSRF；二次认证弹窗只要求密码（用户名取当前登录用户）；密码只转发 Helper PAM；无有效票据不执行高危操作。
+- 提示：清理/归档/重命名/删除/上传/新建等操作结果显示为右下角提示并自动隐藏；任务和撤销提示互不重叠。
 
 ## 开发
 
-要求 Node.js ≥ 20.19（Vite 7 的下限）。
+要求 Node.js ≥ 20.19。
 
 ```bash
 cd web
-npm install
-npm run dev          # http://127.0.0.1:5173
+npm ci
+npm run dev       # Vite dev server，/api 代理到本地 Core
 ```
 
-开发服务器把 `/api` 代理到 `https://127.0.0.1:8443`，即 `config.toml` 中
-`server.bind` 的默认值。Core 使用本地 CA 签发的证书，开发时 Node 不校验证书
-（`secure: false`），因此**只应监听回环地址**；不要把该代理指向远端生产实例。
-
-`npm run dev` 下页面与 API 同源（都经 5173），Cookie 的 `Secure` 属性对
-`http://127.0.0.1` 属于浏览器认可的"安全上下文"，可以正常携带。
-
-## 构建
+生产构建：
 
 ```bash
-cd web
-npm install          # 首次会生成 package-lock.json
-npm run build        # 先 tsc --noEmit，再 vite build → web/dist
+npm run typecheck
+npm run build     # 生成 web/dist
 ```
 
-提交 `package-lock.json` 后，CI/其他机器可用 `npm ci` 复现依赖。
+## API 约定
 
-## 随 Core 分发
+- 所有请求 `credentials: "include"`；非 GET 自动附加内存中的 CSRF token；若已有票据会附加 `X-Ovonas-Ticket`。
+- 错误体为 `application/problem+json`；401 广播 `UNAUTHORIZED_EVENT`（登录/重新认证除外）。
+- 重新认证摘要 `operationDigest(op, target, plan)` 必须与 Rust `ovonas_common::rpc::operation_digest` 完全一致（规范化 JSON 按键排序 + SHA-256）。
+- 任务 SSE/轮询、审计查询、存储计划等 DTO 与 `crates/ovonas-common` / `crates/ovonas-core/src/api` 对齐。
 
-```text
-构建产物 web/dist/  →  /usr/lib/ovonas/web/
-```
+## 已知限制
 
-`deploy/install.sh` 在源码树中存在 `web/dist` 时会复制过去（`0755` 目录、`0644` 文件）。
-Core 的静态托管规则（P0 实现约定）：
+- 应用商店目前只展示本地 Catalog 与风险；安装接口返回未开放提示。
+- Docker 页面只展示运行时状态与容器列表；不提供安装或容器控制。
+- 日志归档设置保存在浏览器 `localStorage`，尚未接后台归档任务。
+- 文件名/事件文案等中文界面文案只维护在 `web/src` 中，未做 i18n。
 
-- `/`、`/assets/*` → 直接返回 `dist` 下的文件；
-- 未命中的非 `/api/*` 路径 → 返回 `index.html`（hash 路由本身不依赖它，但便于直接访问根路径）；
-- `/api/*` 永不回退到 `index.html`，避免把 404 伪装成 200；
-- 缺失 `dist_dir` 时 Core 应给出明确日志，而不是 panic。
+## 许可
 
-## API 契约（前端使用的子集）
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/v1/auth/login` | `{username,password}` → `{user, csrf_token, expires_at}` |
-| POST | `/api/v1/auth/logout` | 注销当前会话 |
-| GET | `/api/v1/auth/session` | 用 Cookie 恢复会话并取回 CSRF token（刷新页面时用） |
-| GET | `/api/v1/health` | `{status, version, uptime_secs?, helper?}`，`helper.reachable=false` 表示特权侧不可达 |
-| GET | `/api/v1/system/info` | 与 `crates/common/src/rpc.rs::SystemInfo` 字段完全一致 |
-| GET | `/api/v1/tasks` | `{tasks:[Task]}` 或数组；P0 仅保留类型 |
-
-约定：
-
-- 所有响应错误体为 `application/problem+json`，字段 `code` / `message` / `detail?` / `trace_id?`；
-- 会话 Cookie 为 `HttpOnly; Secure; SameSite=Lax`，前端不可读取；
-- **CSRF token 只保存在内存**（`src/api/client.ts` 的模块变量），不写
-  `localStorage` / `sessionStorage`。代价是刷新页面后需要 `GET /auth/session`
-  重新取回；取不到就回到登录页；
-- 写请求统一带 `X-CSRF-Token`；任意接口返回 401 时客户端广播
-  `ovonas:unauthorized`，`App` 统一清除用户状态并跳转登录页；
-- 页面每 5 秒轮询 `/health` 与 `/system/info`，浏览器标签页隐藏时 TanStack Query
-  默认暂停轮询。
-
-## P0 范围
-
-- ✅ 登录 / 登出、错误码文案、会话过期处理
-- ✅ 系统概览：主机名、OS、内核、架构、CPU、内存、负载、运行时间、版本
-- ✅ Helper 不可达 / 未以 root 运行的显著提示
-- ⬜ 任务列表、存储池、文件浏览（P1+）
+AGPL-3.0-or-later，见 [LICENSE](LICENSE)。
