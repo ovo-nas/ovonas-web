@@ -23,7 +23,6 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: "home", label: "主页", icon: "home", hash: "#/dashboard" },
   { key: "files", label: "文件管理", icon: "files", hash: "#/files" },
-  { key: "recycle", label: "回收站", icon: "trash", hash: "#/recycle" },
   { key: "shares", label: "文件共享", icon: "layers", hash: "#/shares" },
   { key: "docker", label: "Docker 管理", icon: "docker", hash: "#/docker" },
   { key: "store", label: "应用商店", icon: "store", hash: "#/store" },
@@ -140,7 +139,7 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
     case "files":
       return "files";
     case "recycle":
-      return "recycle";
+      return "files";
     case "shares":
       return "shares";
     case "docker":
@@ -163,6 +162,8 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
 /** 顶栏标题；详情页给出更具体的一层。 */
 export function titleOfRoute(route: AppRoute): string {
   switch (route.name) {
+    case "recycle":
+      return "回收站";
     case "storage":
       return route.poolId ? "存储池详情" : PAGE_TITLES.storage;
     case "storage-new":

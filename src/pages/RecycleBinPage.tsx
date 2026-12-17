@@ -13,7 +13,7 @@ import {
 import { ENDPOINTS, type TrashItem } from "../api/endpoints";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
-import { PageHeader } from "../components/PageHeader";
+import { FileWorkspace } from "../components/FileWorkspace";
 import {
   EmptyPanel,
   ErrorPanel,
@@ -176,35 +176,20 @@ export function RecycleBinPage() {
   };
 
   return (
-    <div className="stack">
-      <PageHeader
-        eyebrow="文件管理"
-        title="回收站"
-        actions={
-          <button
-            type="button"
-            className="button button--outline"
-            onClick={refresh}
-            disabled={trashQuery.isFetching}
-          >
-            <Icon name="refresh" size={16} />
-            {trashQuery.isFetching ? "刷新中…" : "刷新"}
-          </button>
-        }
-      />
-
-      <section className="card">
-        <div className="card__head card__head--wrap">
-          <div>
-            <h2 className="card__title">我的回收站</h2>
-            <p className="card__hint">
-              共 {rows.length} 项
-            </p>
-          </div>
+    <FileWorkspace activeKey="trash">
+      <section className="file-pane card">
+        <div className="file-toolbar">
+          <span className="file-toolbar__count">共 {rows.length} 项</span>
           <div className="toolbar">
-            <a className="button button--outline" href={filesHash(null, "")}>
-              <Icon name="arrow-left" size={16} /> 返回文件管理
-            </a>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={refresh}
+              disabled={trashQuery.isFetching}
+            >
+              <Icon name="refresh" size={16} />
+              {trashQuery.isFetching ? "刷新中…" : "刷新"}
+            </button>
           </div>
         </div>
 
@@ -352,6 +337,6 @@ export function RecycleBinPage() {
           </div>
         )}
       </section>
-    </div>
+    </FileWorkspace>
   );
 }

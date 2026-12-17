@@ -187,6 +187,7 @@ export default function App() {
         user={user}
         onLogout={() => void handleLogout()}
         loggingOut={loggingOut}
+        wide={route.name === "files" || route.name === "recycle"}
       >
         {renderPage(route, user)}
       </Layout>

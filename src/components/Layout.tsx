@@ -13,6 +13,8 @@ interface LayoutProps {
   user: SessionUser;
   onLogout: () => void;
   loggingOut?: boolean;
+  /** 宽内容区（文件管理等全屏工作区）。 */
+  wide?: boolean;
   children: ReactNode;
 }
 
@@ -28,6 +30,7 @@ export function Layout({
   user,
   onLogout,
   loggingOut = false,
+  wide = false,
   children,
 }: LayoutProps) {
   const initial = user.username.trim().charAt(0).toUpperCase() || "?";
@@ -92,7 +95,7 @@ export function Layout({
           </div>
         </header>
 
-        <main className="content">{children}</main>
+        <main className={wide ? "content content--wide" : "content"}>{children}</main>
       </div>
     </div>
   );

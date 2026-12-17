@@ -18,7 +18,7 @@ import { ENDPOINTS, type FileEntry } from "../api/endpoints";
 import { Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
-import { PageHeader } from "../components/PageHeader";
+import { FileWorkspace } from "../components/FileWorkspace";
 import {
   EmptyPanel,
   ErrorPanel,
@@ -711,35 +711,54 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     setUploadOpen(true);
   };
 
-  return (
-    <div className="stack">
-      <PageHeader
-        eyebrow="文件管理"
-        title="文件浏览器"
-        actions={
-          <button
-            type="button"
-            className="button button--outline"
-            onClick={refresh}
-            disabled={listingQuery.isFetching}
-          >
-            <Icon name="refresh" size={16} />
-            {listingQuery.isFetching ? "刷新中…" : "刷新"}
-          </button>
-        }
-      />
+  const workspaceActive = !poolId ? "all" : `pool:${poolId}`;
 
-      <section className="card">
-        <div className="card__head card__head--wrap">
-          <div>
-            <h2 className="card__title">目录</h2>
-            <p className="card__hint">
-              {selectedPool
-                ? `${selectedPool.name} · /${currentPath}`
-                : `所有存储池 · ${pools.length} 个池`}
-            </p>
-          </div>
+  return (
+    <FileWorkspace activeKey={workspaceActive}>
+      <section className="file-pane card">
+        <div className="file-toolbar">
+            <nav className="breadcrumb" aria-label="路径">
+              <a href={filesHash(null, "")} className="breadcrumb__item">
+                <Icon name="folder" size={14} />
+                所有文件夹
+              </a>
+              {poolId && selectedPool ? (
+                <>
+                  <Icon name="chevron-right" size={12} className="breadcrumb__sep" />
+                  <a href={filesHash(poolId, "")} className="breadcrumb__item">
+                    {selectedPool.name}
+                  </a>
+                  {segments.map((segment, index) => {
+                    const target = segments.slice(0, index + 1).join("/");
+                    const isLast = index === segments.length - 1;
+                    return (
+                      <span className="breadcrumb__group" key={target}>
+                        <Icon name="chevron-right" size={12} className="breadcrumb__sep" />
+                        {isLast ? (
+                          <span className="breadcrumb__item breadcrumb__item--current">
+                            {segment}
+                          </span>
+                        ) : (
+                          <a href={filesHash(poolId, target)} className="breadcrumb__item">
+                            {segment}
+                          </a>
+                        )}
+                      </span>
+                    );
+                  })}
+                </>
+              ) : null}
+            </nav>
           <div className="toolbar">
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={refresh}
+              disabled={listingQuery.isFetching}
+            >
+              <Icon name="refresh" size={16} />
+              {listingQuery.isFetching ? "刷新中…" : "刷新"}
+            </button>
             <button
               type="button"
               className="button button--outline"
@@ -903,38 +922,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           />
         ) : (
           <>
-            <nav className="breadcrumb" aria-label="路径">
-              <a href={filesHash(null, "")} className="breadcrumb__item">
-                <Icon name="folder" size={14} />
-                所有文件夹
-              </a>
-              {poolId && selectedPool ? (
-                <>
-                  <Icon name="chevron-right" size={12} className="breadcrumb__sep" />
-                  <a href={filesHash(poolId, "")} className="breadcrumb__item">
-                    {selectedPool.name}
-                  </a>
-                  {segments.map((segment, index) => {
-                    const target = segments.slice(0, index + 1).join("/");
-                    const isLast = index === segments.length - 1;
-                    return (
-                      <span className="breadcrumb__group" key={target}>
-                        <Icon name="chevron-right" size={12} className="breadcrumb__sep" />
-                        {isLast ? (
-                          <span className="breadcrumb__item breadcrumb__item--current">
-                            {segment}
-                          </span>
-                        ) : (
-                          <a href={filesHash(poolId, target)} className="breadcrumb__item">
-                            {segment}
-                          </a>
-                        )}
-                      </span>
-                    );
-                  })}
-                </>
-              ) : null}
-            </nav>
 
             {listingQuery.isPending ? (
               <TableSkeleton rows={6} columns={5} label="正在读取目录…" />
@@ -959,7 +946,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 description={
                   atRoot
                     ? "请选择存储池后创建文件夹。"
-                    : "可以上传文件或新建子目录；所有写入都会以当前用户的 UID/GID 落盘。"
+                    : "可以上传文件或新建子目录。"
                 }
                 action={
                   <button
@@ -1335,6 +1322,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           </div>
         ) : null}
       </Modal>
-    </div>
+    </FileWorkspace>
   );
 }
