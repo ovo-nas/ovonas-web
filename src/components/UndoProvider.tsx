@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
@@ -36,26 +37,38 @@ export function useUndo(): UndoContextValue {
   return context;
 }
 
-interface FlashMessage {
-  tone: "ok" | "error";
+interface ToastBanner {
+  id: number;
+  tone: "action" | "ok" | "error";
   text: string;
+  showUndo?: boolean;
 }
 
 export function UndoProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [stack, setStack] = useState<UndoEntry[]>([]);
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<FlashMessage | null>(null);
+  const [banner, setBanner] = useState<ToastBanner | null>(null);
+  const sequence = useRef(0);
 
   useEffect(() => {
-    if (!flash) return;
-    const timer = window.setTimeout(() => setFlash(null), 4000);
+    if (!banner || busy) return;
+    const currentId = banner.id;
+    const timer = window.setTimeout(() => {
+      setBanner((current) => (current?.id === currentId ? null : current));
+    }, 2000);
     return () => window.clearTimeout(timer);
-  }, [flash]);
+  }, [banner, busy]);
 
   const pushUndo = useCallback((entry: UndoEntry) => {
-    setFlash(null);
     setStack((previous) => [...previous.slice(-49), entry]);
+    setBanner({
+      id: sequence.current + 1,
+      tone: "action",
+      text: entry.label,
+      showUndo: true,
+    });
+    sequence.current += 1;
   }, []);
 
   const undoLast = useCallback(async () => {
@@ -63,11 +76,16 @@ export function UndoProvider({ children }: { children: ReactNode }) {
     const entry = stack[stack.length - 1];
     if (!entry) return;
     setBusy(true);
-    setFlash(null);
+    setBanner(null);
     try {
       await entry.run();
       setStack((previous) => previous.slice(0, -1));
-      setFlash({ tone: "ok", text: `已撤销：${entry.label}` });
+      setBanner({
+        id: sequence.current + 1,
+        tone: "ok",
+        text: `已撤销：${entry.label}`,
+      });
+      sequence.current += 1;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["files"] }),
         queryClient.invalidateQueries({ queryKey: ["trash"] }),
@@ -78,7 +96,12 @@ export function UndoProvider({ children }: { children: ReactNode }) {
         error instanceof ApiError
           ? `${error.message}（${error.code}）`
           : "撤销失败，请稍后重试";
-      setFlash({ tone: "error", text: message });
+      setBanner({
+        id: sequence.current + 1,
+        tone: "error",
+        text: message,
+      });
+      sequence.current += 1;
     } finally {
       setBusy(false);
     }
@@ -121,8 +144,7 @@ export function UndoProvider({ children }: { children: ReactNode }) {
     [pushUndo, undoLast, stack.length, busy],
   );
 
-  const latest = stack[stack.length - 1];
-  const showToast = Boolean(latest || flash);
+  const showToast = Boolean(busy || banner);
 
   return (
     <UndoContext.Provider value={value}>
@@ -130,7 +152,7 @@ export function UndoProvider({ children }: { children: ReactNode }) {
       {showToast ? (
         <div
           className={
-            flash?.tone === "error"
+            banner?.tone === "error"
               ? "undo-toast undo-toast--error"
               : "undo-toast"
           }
@@ -138,21 +160,24 @@ export function UndoProvider({ children }: { children: ReactNode }) {
         >
           {busy ? (
             <span className="undo-toast__text">正在撤销…</span>
-          ) : flash ? (
-            <span className="undo-toast__text">{flash.text}</span>
-          ) : latest ? (
+          ) : banner ? (
             <>
-              <span className="undo-toast__text">{latest.label}</span>
-              <button
-                type="button"
-                className="undo-toast__button"
-                onClick={() => void undoLast()}
-              >
-                <Icon name="refresh" size={14} />
-                撤销
-                <kbd>Ctrl+Z</kbd>
-              </button>
+              <span className="undo-toast__text">{banner.text}</span>
+              {banner.showUndo && stack.length > 0 ? (
+                <button
+                  type="button"
+                  className="undo-toast__button"
+                  onClick={() => void undoLast()}
+                >
+                  <Icon name="refresh" size={14} />
+                  撤销
+                  <kbd>Ctrl+Z</kbd>
+                </button>
+              ) : null}
             </>
+          ) : null}
+          {!busy && banner ? (
+            <span key={banner.id} className="undo-toast__progress" aria-hidden="true" />
           ) : null}
         </div>
       ) : null}

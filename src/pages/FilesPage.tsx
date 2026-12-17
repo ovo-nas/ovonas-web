@@ -141,6 +141,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const [transferOverwrite, setTransferOverwrite] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferTaskId, setTransferTaskId] = useState<string | null>(null);
+  const [transferTaskSettled, setTransferTaskSettled] = useState(false);
 
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
@@ -233,6 +234,20 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     lastClickedIndex.current = null;
     setNotice(null);
   }, [poolId, currentPath]);
+
+  useEffect(() => {
+    if (!transferTaskId || !transferTaskSettled) return;
+    const timer = window.setTimeout(() => {
+      setTransferTaskId(null);
+      setTransferTaskSettled(false);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [transferTaskId, transferTaskSettled]);
+
+  const showTransferTask = (taskId: string) => {
+    setTransferTaskId(taskId);
+    setTransferTaskSettled(false);
+  };
 
   const toggleSelect = (entry: FileEntryWithPool) => {
     const key = entryKey(entry);
@@ -674,7 +689,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         if (firstError === null) firstError = error;
       }
     }
-    if (firstTask) setTransferTaskId(firstTask);
+    if (firstTask) showTransferTask(firstTask);
     if (undoRecords.length > 0) registerTransferUndo(undoRecords, clipboard.mode);
     if (firstError !== null && submitted === 0) {
       setNotice({ tone: "error", title: "粘贴失败", message: formatFileError(firstError) });
@@ -686,11 +701,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       });
     } else if (submitted > 0) {
       if (clipboard.mode === "move") setClipboard(null);
-      setNotice({
-        tone: "ok",
-        title: "后台任务已提交",
-        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}。`,
-      });
       void listingQuery.refetch();
     }
     setBatchBusy(false);
@@ -819,12 +829,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       }
       setTransferTarget(null);
       if (nextTaskId) {
-        setTransferTaskId(nextTaskId);
-        setNotice({
-          tone: "ok",
-          title: "后台任务已提交",
-          message: `${transferOperation === "move" ? "移动" : "复制"} ${poolNameById(targetPool)}:/${source} → /${destination}`,
-        });
+        showTransferTask(nextTaskId);
       } else {
         setNotice({
           tone: "ok",
@@ -1248,7 +1253,14 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
 
         {transferTaskId ? (
-          <div className="stack" style={{ marginBottom: 16 }}>
+          <div className="stack task-detail-block" style={{ marginBottom: 16 }}>
+            {transferTaskSettled ? (
+              <span
+                key={transferTaskId}
+                className="task-detail-progress"
+                aria-hidden="true"
+              />
+            ) : null}
             <div className="card__head">
               <div>
                 <h2 className="card__title">后台文件任务</h2>
@@ -1258,7 +1270,10 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 type="button"
                 className="icon-button icon-button--sm"
                 title="收起"
-                onClick={() => setTransferTaskId(null)}
+                onClick={() => {
+                  setTransferTaskId(null);
+                  setTransferTaskSettled(false);
+                }}
               >
                 <Icon name="close" size={15} />
               </button>
@@ -1267,6 +1282,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               taskId={transferTaskId}
               onSettled={() => {
                 void listingQuery.refetch();
+                setTransferTaskSettled(true);
               }}
             />
           </div>
