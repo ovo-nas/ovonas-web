@@ -134,15 +134,13 @@ export function TaskTipsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const container = containerRef.current;
     if (visibleIds.length === 0 || !container) {
-      document.body.classList.remove("has-task-tips");
-      document.body.style.removeProperty("--task-tips-height");
+      document.body.style.removeProperty("--task-tips-stack");
       return;
     }
-    document.body.classList.add("has-task-tips");
     const updateHeight = () => {
       document.body.style.setProperty(
-        "--task-tips-height",
-        `${container.offsetHeight}px`,
+        "--task-tips-stack",
+        `${container.offsetHeight + 10}px`,
       );
     };
     updateHeight();
@@ -150,8 +148,7 @@ export function TaskTipsProvider({ children }: { children: ReactNode }) {
     observer.observe(container);
     return () => {
       observer.disconnect();
-      document.body.classList.remove("has-task-tips");
-      document.body.style.removeProperty("--task-tips-height");
+      document.body.style.removeProperty("--task-tips-stack");
     };
   }, [visibleIds.length]);
 

@@ -74,6 +74,26 @@ export function pinFolder(folder: Omit<PinnedFolder, "addedAt">): void {
   writePinnedFolders(list);
 }
 
+export function reorderPinnedFolders(
+  draggedKey: string,
+  targetKey: string,
+  placeAfter: boolean,
+): void {
+  if (draggedKey === targetKey) return;
+  const list = readPinnedFolders();
+  const fromIndex = list.findIndex((item) => pinnedFolderKey(item) === draggedKey);
+  if (fromIndex < 0) return;
+  const [moved] = list.splice(fromIndex, 1);
+  if (!moved) return;
+  const targetIndex = list.findIndex((item) => pinnedFolderKey(item) === targetKey);
+  if (targetIndex < 0) {
+    list.push(moved);
+  } else {
+    list.splice(placeAfter ? targetIndex + 1 : targetIndex, 0, moved);
+  }
+  writePinnedFolders(list);
+}
+
 export function unpinFolder(key: string): void {
   writePinnedFolders(readPinnedFolders().filter((item) => pinnedFolderKey(item) !== key));
 }

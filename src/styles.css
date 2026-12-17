@@ -3005,7 +3005,7 @@ input[type="radio"]:disabled {
 .undo-toast {
   position: fixed;
   right: 22px;
-  bottom: 22px;
+  bottom: calc(22px + var(--task-tips-stack, 0px));
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -3140,10 +3140,7 @@ input[type="radio"]:disabled {
   height: 5px;
 }
 
-.has-task-float .undo-toast,
-.has-task-tips .undo-toast {
-  bottom: calc(var(--task-tips-height, 0px) + 34px);
-}
+
 
 .reauth-summary {
   margin: 6px 0 0;
@@ -3267,4 +3264,42 @@ body.marquee-selecting {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   color: var(--ink);
   font-size: 13px;
+}
+
+/* 右下角操作提示 */
+.notice.notice--tip {
+  position: fixed;
+  right: 22px;
+  bottom: calc(
+    22px + var(--task-tips-stack, 0px) + var(--undo-toast-stack, 0px)
+  );
+  z-index: 1110;
+  width: min(420px, calc(100vw - 44px));
+  max-height: min(50vh, 320px);
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+
+.notice__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--ink);
+  opacity: 0.28;
+  transform-origin: left;
+  animation: toast-progress 2s linear forwards;
+}
+
+.file-place-row[draggable="true"] {
+  cursor: grab;
+}
+
+.file-place-row--drop-before {
+  box-shadow: inset 0 2px 0 var(--ink);
+}
+
+.file-place-row--drop-after {
+  box-shadow: inset 0 -2px 0 var(--ink);
 }

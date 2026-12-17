@@ -50,6 +50,7 @@ export function UndoProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<ToastBanner | null>(null);
   const sequence = useRef(0);
+  const toastRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!banner || busy) return;
@@ -146,11 +147,33 @@ export function UndoProvider({ children }: { children: ReactNode }) {
 
   const showToast = Boolean(busy || banner);
 
+  useEffect(() => {
+    const toast = toastRef.current;
+    if (!showToast || !toast) {
+      document.body.style.removeProperty("--undo-toast-stack");
+      return;
+    }
+    const updateHeight = () => {
+      document.body.style.setProperty(
+        "--undo-toast-stack",
+        `${toast.offsetHeight + 10}px`,
+      );
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(toast);
+    return () => {
+      observer.disconnect();
+      document.body.style.removeProperty("--undo-toast-stack");
+    };
+  }, [showToast]);
+
   return (
     <UndoContext.Provider value={value}>
       {children}
       {showToast ? (
         <div
+          ref={toastRef}
           className={
             banner?.tone === "error"
               ? "undo-toast undo-toast--error"

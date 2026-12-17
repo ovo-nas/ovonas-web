@@ -9,6 +9,7 @@ import {
 } from "../lib/fileDrag";
 import {
   pinnedFolderKey,
+  reorderPinnedFolders,
   usePinnedFolders,
   type PinnedFolder,
 } from "../lib/pinned";
@@ -45,6 +46,12 @@ export function FileWorkspace({
   const { items: pinned, pin, unpin } = usePinnedFolders();
   const [pinDropActive, setPinDropActive] = useState(false);
   const [moveDropKey, setMoveDropKey] = useState<string | null>(null);
+  const [draggingPinKey, setDraggingPinKey] = useState<string | null>(null);
+  const [reorderDrop, setReorderDrop] = useState<{
+    key: string;
+    after: boolean;
+  } | null>(null);
+  const PIN_DRAG_MIME = "application/x-ovonas-pin";
 
   const placeClass = (active: boolean) =>
     active ? "file-place file-place--active" : "file-place";
@@ -85,19 +92,62 @@ export function FileWorkspace({
     }
   };
 
-  const handlePinnedDragOver = (
-    event: ReactDragEvent<HTMLAnchorElement>,
+  const handlePinnedDragStart = (
+    event: ReactDragEvent<HTMLDivElement>,
     folder: PinnedFolder,
   ) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("button")) {
+      event.preventDefault();
+      return;
+    }
+    const key = pinnedFolderKey(folder);
+    event.dataTransfer.setData(PIN_DRAG_MIME, key);
+    event.dataTransfer.effectAllowed = "move";
+    setDraggingPinKey(key);
+    setPinDropActive(false);
+    const ghost = document.createElement("div");
+    ghost.className = "drag-ghost";
+    ghost.textContent = folder.name;
+    document.body.appendChild(ghost);
+    event.dataTransfer.setDragImage(ghost, 14, 14);
+    window.setTimeout(() => ghost.remove(), 120);
+  };
+
+  const handlePinnedDragEnd = () => {
+    setDraggingPinKey(null);
+    setReorderDrop(null);
+  };
+
+  const handlePinnedDragOver = (
+    event: ReactDragEvent<HTMLDivElement>,
+    folder: PinnedFolder,
+  ) => {
+    const key = pinnedFolderKey(folder);
+    const pinDrag =
+      draggingPinKey !== null ||
+      Array.from(event.dataTransfer.types).includes(PIN_DRAG_MIME);
+    if (pinDrag) {
+      if (draggingPinKey === key) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "move";
+      const rect = event.currentTarget.getBoundingClientRect();
+      const after = event.clientY > rect.top + rect.height / 2;
+      setReorderDrop({ key, after });
+      setMoveDropKey(null);
+      return;
+    }
     if (!onMoveEntries || !hasDraggedFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "move";
-    setMoveDropKey(pinnedFolderKey(folder));
+    setMoveDropKey(key);
+    setReorderDrop(null);
   };
 
   const handlePinnedDragLeave = (
-    event: ReactDragEvent<HTMLAnchorElement>,
+    event: ReactDragEvent<HTMLDivElement>,
     folder: PinnedFolder,
   ) => {
     if (
@@ -108,12 +158,33 @@ export function FileWorkspace({
     }
     const key = pinnedFolderKey(folder);
     setMoveDropKey((current) => (current === key ? null : current));
+    setReorderDrop((current) => (current?.key === key ? null : current));
   };
 
   const handlePinnedDrop = (
-    event: ReactDragEvent<HTMLAnchorElement>,
+    event: ReactDragEvent<HTMLDivElement>,
     folder: PinnedFolder,
   ) => {
+    const key = pinnedFolderKey(folder);
+    const pinDrag =
+      draggingPinKey !== null ||
+      Array.from(event.dataTransfer.types).includes(PIN_DRAG_MIME);
+    if (pinDrag) {
+      event.preventDefault();
+      event.stopPropagation();
+      const draggedKey = event.dataTransfer.getData(PIN_DRAG_MIME) || draggingPinKey;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const after =
+        reorderDrop?.key === key
+          ? reorderDrop.after
+          : event.clientY > rect.top + rect.height / 2;
+      if (draggedKey && draggedKey !== key) {
+        reorderPinnedFolders(draggedKey, key, after);
+      }
+      setDraggingPinKey(null);
+      setReorderDrop(null);
+      return;
+    }
     if (!onMoveEntries || !hasDraggedFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -164,16 +235,29 @@ export function FileWorkspace({
             const active =
               activeKey === `pool:${folder.poolId}` && currentPath === folder.path;
             const dropActive = moveDropKey === key;
+            const reorderClass =
+              reorderDrop?.key === key
+                ? reorderDrop.after
+                  ? " file-place-row--drop-after"
+                  : " file-place-row--drop-before"
+                : "";
             return (
-              <div className="file-place-row" key={key}>
+              <div
+                className={`file-place-row${reorderClass}`}
+                key={key}
+                draggable
+                onDragStart={(event) => handlePinnedDragStart(event, folder)}
+                onDragEnd={handlePinnedDragEnd}
+                onDragOver={(event) => handlePinnedDragOver(event, folder)}
+                onDragLeave={(event) => handlePinnedDragLeave(event, folder)}
+                onDrop={(event) => handlePinnedDrop(event, folder)}
+              >
                 <a
                   className={`${placeClass(active)}${dropActive ? " file-place--drop" : ""}`}
                   href={filesHash(folder.poolId, folder.path)}
                   aria-current={active ? "page" : undefined}
                   title={`${folder.poolName}:/${folder.path}`}
-                  onDragOver={(event) => handlePinnedDragOver(event, folder)}
-                  onDragLeave={(event) => handlePinnedDragLeave(event, folder)}
-                  onDrop={(event) => handlePinnedDrop(event, folder)}
+                  draggable={false}
                 >
                   <Icon name="folder" size={16} />
                   <span className="file-place__name">{folder.name}</span>

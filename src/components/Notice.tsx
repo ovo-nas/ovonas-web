@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "./Icon";
 
@@ -26,11 +26,23 @@ interface NoticeProps {
   onClose?: () => void;
 }
 
-/** 页面内的操作结果条；不使用 toast，避免操作记录一闪而过。 */
+/** 右下角操作提示：约 2 秒读条后自动消失。 */
 export function Notice({ notice, onClose }: NoticeProps) {
+  const [visible, setVisible] = useState(true);
+  const [progressKey, setProgressKey] = useState(0);
+
+  useEffect(() => {
+    setVisible(true);
+    setProgressKey((current) => current + 1);
+    const timer = window.setTimeout(() => setVisible(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  if (!visible) return null;
+
   return (
     <div
-      className={`notice notice--${notice.tone}`}
+      className={`notice notice--tip notice--${notice.tone}`}
       role={notice.tone === "error" ? "alert" : "status"}
     >
       <span className="notice__icon" aria-hidden="true">
@@ -50,13 +62,17 @@ export function Notice({ notice, onClose }: NoticeProps) {
         <button
           type="button"
           className="icon-button icon-button--plain icon-button--sm"
-          onClick={onClose}
+          onClick={() => {
+            setVisible(false);
+            onClose();
+          }}
           aria-label="关闭提示"
           title="关闭"
         >
           <Icon name="close" size={16} />
         </button>
       ) : null}
+      <span key={progressKey} className="notice__progress" aria-hidden="true" />
     </div>
   );
 }
