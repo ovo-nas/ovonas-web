@@ -3429,3 +3429,26 @@ body.marquee-selecting {
 .archive-section .select {
   max-width: 220px;
 }
+
+/* 日志页占满工作区高度，分页栏贴底 */
+.logs-page {
+  flex: 1;
+  min-height: 0;
+}
+
+.logs-page .logs-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.logs-page .logs-table-wrap {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.logs-page .logs-footer {
+  padding-bottom: 0;
+}

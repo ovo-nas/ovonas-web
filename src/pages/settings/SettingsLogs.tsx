@@ -280,7 +280,7 @@ export function SettingsLogs() {
   const pages = buildPages(page, totalPages);
 
   return (
-    <div className="stack">
+    <div className="stack logs-page">
       <div className="file-toolbar logs-toolbar">
         <div className="toolbar logs-filters">
           <label className="logs-filter">
