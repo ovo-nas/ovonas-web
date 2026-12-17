@@ -40,6 +40,7 @@ import { Select } from "../components/Select";
 import { useTaskTips } from "../components/TaskTipsProvider";
 import { useUndo } from "../components/UndoProvider";
 import {
+  clearDraggedEntries,
   getDraggedEntries,
   hasDraggedFiles,
   setDraggedEntries,
@@ -1051,6 +1052,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         kind: item.kind,
       })),
     );
+    const ghost = document.createElement("div");
+    ghost.className = "drag-ghost";
+    ghost.textContent =
+      targets.length > 1
+        ? `${targets[0]?.name ?? entry.name} 等 ${targets.length} 项`
+        : entry.name;
+    document.body.appendChild(ghost);
+    event.dataTransfer.setDragImage(ghost, 14, 14);
+    window.setTimeout(() => ghost.remove(), 120);
   };
 
   const handleRowDragOver = (
@@ -1622,7 +1632,10 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                           onDoubleClick={(event) => handleRowDoubleClick(event, entry)}
                           onContextMenu={(event) => handleRowContextMenu(event, entry, index)}
                           onDragStart={(event) => handleRowDragStart(event, entry, index)}
-                          onDragEnd={() => setDragOverKey(null)}
+                          onDragEnd={() => {
+                            setDragOverKey(null);
+                            clearDraggedEntries();
+                          }}
                           onDragOver={(event) => handleRowDragOver(event, entry)}
                           onDragLeave={() => handleRowDragLeave(entry)}
                           onDrop={(event) => handleRowDrop(event, entry)}

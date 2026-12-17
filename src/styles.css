@@ -3212,7 +3212,7 @@ input[type="radio"]:disabled {
 .file-sidebar__pinned {
   padding: 3px;
   margin: -3px;
-  border: 1px dashed transparent;
+  border: 1px dashed var(--line);
   border-radius: 9px;
 }
 
@@ -3250,4 +3250,21 @@ input[type="radio"]:disabled {
 body.marquee-selecting {
   user-select: none;
   cursor: crosshair;
+}
+
+.drag-ghost {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  max-width: 220px;
+  padding: 5px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  color: var(--ink);
+  font-size: 13px;
 }
