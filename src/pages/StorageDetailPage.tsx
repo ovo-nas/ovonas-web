@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
-  deleteStoragePoolRecord,
   destroyStoragePool,
   getStoragePool,
   isEndpointMissing,
@@ -32,7 +31,6 @@ import { useReauth } from "../components/ReauthProvider";
 import {
   operationDigest,
   poolActionPlan,
-  poolDeletePlan,
   poolDestroyPlan,
 } from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
@@ -86,8 +84,6 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const [destroyBusy, setDestroyBusy] = useState(false);
   const [destroyError, setDestroyError] = useState<string | null>(null);
 
-  const [recordOpen, setRecordOpen] = useState(false);
-  const [recordBusy, setRecordBusy] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
   // 地址栏里的 task 参数是唯一事实来源：前进/后退、刷新都能恢复。
@@ -112,7 +108,10 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   }, [detailQuery.refetch, poolsQuery.refetch]);
 
   const handleTaskSettled = useCallback(
-    (_task: Task) => {
+    (task: Task) => {
+      if (task.kind === "storage.pool.destroy" && task.status === "succeeded") {
+        setDeleted(true);
+      }
       refreshAll();
     },
     [refreshAll],
@@ -147,8 +146,8 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
         <PageHeader back={{ href: storageHash(), label: "返回存储" }} title="存储池" />
         <EmptyPanel
           icon="database"
-          title="管理记录已删除"
-          description="ovoNAS 已不再管理这个存储池。磁盘上的分区、文件系统与文件没有任何改动；如需再次管理，需要重新导入。"
+          title="存储池已删除"
+          description="已卸载并擦除文件系统签名，成员磁盘已恢复为未使用状态。"
           action={
             <a className="button button--outline" href={storageHash()}>
               返回存储列表
@@ -296,7 +295,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
       const authorized = await requestReauth({
         op: "storage.pool.destroy",
         target: pool.id,
-        actionLabel: `销毁存储池「${pool.name}」`,
+        actionLabel: `删除存储池「${pool.name}」`,
         summary: (
           <>
             {pool.filesystem} · {pool.mount_path} · {pool.members.length} 台成员
@@ -340,61 +339,6 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
       }
     } finally {
       setDestroyBusy(false);
-    }
-  };
-
-  const handleDeleteRecord = async () => {
-    if (recordBusy) return;
-    setRecordBusy(true);
-    setNotice(null);
-    try {
-      const plan = poolDeletePlan(pool.id);
-      const digest = await operationDigest("storage.pool.delete", pool.id, plan);
-      const authorized = await requestReauth({
-        op: "storage.pool.delete",
-        target: pool.id,
-        actionLabel: `删除存储池「${pool.name}」的管理记录`,
-        summary: <>仅删除管理记录；不卸载、不格式化、不删除任何文件。</>,
-        digest: plan,
-        operationDigest: digest,
-      });
-      if (!authorized) {
-        setRecordOpen(false);
-        return;
-      }
-
-      await deleteStoragePoolRecord(pool.id, {
-        ticket: authorized.token,
-        operation_digest: digest,
-      });
-      setRecordOpen(false);
-      setDeleted(true);
-      void poolsQuery.refetch();
-    } catch (error) {
-      setRecordOpen(false);
-      if (isEndpointMissing(error)) {
-        setNotice({
-          tone: "pending",
-          title: "后端未实现",
-          message: "删除管理记录接口尚未提供。",
-          method: "DELETE",
-          path: ENDPOINTS.storagePool(pool.id),
-        });
-      } else if (error instanceof ApiError) {
-        setNotice({
-          tone: "error",
-          title: "删除管理记录失败",
-          message: (
-            <>
-              {error.message} <span className="mono">({error.code})</span>
-            </>
-          ),
-        });
-      } else {
-        setNotice({ tone: "error", title: "删除管理记录失败", message: "发生未知错误" });
-      }
-    } finally {
-      setRecordBusy(false);
     }
   };
 
@@ -478,9 +422,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
         <div className="card__head">
           <div>
             <h2 className="card__title">操作</h2>
-            <p className="card__hint">
-              每个操作都会先要求宿主机密码；销毁与删除管理记录是两件不同的事。
-            </p>
+
           </div>
         </div>
         <div className="button-row">
@@ -516,25 +458,13 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
             className="button button--danger"
             onClick={openDestroy}
             disabled={busy !== null}
-            title="销毁文件系统与成员分区（数据不可恢复）"
+            title="卸载并擦除文件系统签名，删除池记录，磁盘恢复为未使用（数据不可恢复）"
           >
-            <Icon name="trash" size={16} /> 销毁
-          </button>
-          <button
-            type="button"
-            className="button button--danger"
-            onClick={() => setRecordOpen(true)}
-            disabled={busy !== null}
-            title="只删除 ovoNAS 管理记录，不格式化、不卸载、不动数据"
-          >
-            删除管理记录
+            <Icon name="trash" size={16} /> 删除存储池
           </button>
           {busy ? <span className="muted">正在处理 {ACTION_LABELS[busy]}…</span> : null}
         </div>
-        <p className="muted">
-          Scrub 只适用于 Btrfs；ext4 的检查需要后端提供独立的文件系统检查入口。
-          销毁 / 删除记录都需要在确认框中二次确认。
-        </p>
+
       </section>
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
@@ -656,10 +586,10 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
 
       <ConfirmDialog
         open={destroyOpen}
-        title="销毁存储池"
+        title="删除存储池"
         danger
         busy={destroyBusy}
-        confirmLabel="重新认证并销毁"
+        confirmLabel="重新认证并删除"
         onCancel={() => {
           if (!destroyBusy) setDestroyOpen(false);
         }}
@@ -667,11 +597,8 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
       >
         <div className="stack">
           <p>
-            将销毁 <strong>{pool.name}</strong>（<span className="mono">{pool.fs_uuid}</span>）：
-            删除文件系统与成员分区签名，数据不可恢复。
-          </p>
-          <p className="muted">
-            建议先卸载并确认没有正在读写。RAID 成员会全部处理；仅拆除部分成员不是销毁。
+            将卸载并删除 <strong>{pool.name}</strong>，擦除成员盘文件系统签名并删除池记录，
+            磁盘恢复为未使用状态；数据不可恢复。
           </p>
           {destroyError ? (
             <div className="alert alert--error" role="alert">
@@ -691,31 +618,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
         </div>
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={recordOpen}
-        title="删除管理记录"
-        danger
-        busy={recordBusy}
-        confirmLabel="只删除记录"
-        onCancel={() => {
-          if (!recordBusy) setRecordOpen(false);
-        }}
-        onConfirm={() => void handleDeleteRecord()}
-      >
-        <div className="stack">
-          <p>
-            将删除 ovoNAS 中 <strong>{pool.name}</strong> 的管理记录（列在存储池列表里的那一行）。
-          </p>
-          <ul className="issue-list">
-            <li>不会卸载文件系统，也不会停止正在进行的读写。</li>
-            <li>不会格式化磁盘、不会删除分区表或任何文件。</li>
-            <li>删除后 ovoNAS 不再监控该池；需要时只能重新导入。</li>
-          </ul>
-          <p className="muted">
-            如果目标是清空磁盘数据，请使用「销毁」；本操作只清理管理记录。
-          </p>
-        </div>
-      </ConfirmDialog>
+
     </div>
   );
 }

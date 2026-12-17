@@ -49,6 +49,7 @@ import {
   type StoragePool,
   type StoragePoolDetail,
   type TaskReference,
+  type StorageAlert,
   type WipeDeviceRequest,
 } from "./endpoints";
 import { describeProblem } from "./messages";
@@ -601,6 +602,20 @@ export function deleteStoragePoolRecord(
   payload?: { ticket?: string; operation_digest?: string },
 ): Promise<void> {
   return request<void>(ENDPOINTS.storagePool(id), { method: "DELETE", body: payload });
+}
+
+/** 当前未关闭的存储池离线告警。 */
+export async function listStorageAlerts(signal?: AbortSignal): Promise<StorageAlert[]> {
+  const result = await request<StorageAlert[] | { items?: StorageAlert[] }>(
+    ENDPOINTS.storageAlerts,
+    { signal },
+  );
+  return Array.isArray(result) ? result : (result.items ?? []);
+}
+
+/** 手动关闭一条存储池离线告警。 */
+export async function dismissStorageAlert(id: string): Promise<void> {
+  await request<void>(ENDPOINTS.storageAlertDismiss(id), { method: "POST" });
 }
 
 /** 擦除设备签名或整盘清零，走 Task Manager。 */

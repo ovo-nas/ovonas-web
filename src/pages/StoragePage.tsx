@@ -3,9 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
+  destroyStoragePool,
   isEndpointMissing,
   listStorageDevices,
   listStoragePools,
+  runPoolAction,
   taskIdOf,
   wipeStorageDevice,
 } from "../api/client";
@@ -16,7 +18,7 @@ import {
   type WipeLevel,
 } from "../api/endpoints";
 import { Icon } from "../components/Icon";
-import { Modal } from "../components/Modal";
+import { ConfirmDialog, Modal } from "../components/Modal";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -26,7 +28,12 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
-import { operationDigest, wipePlan } from "../lib/digest";
+import {
+  operationDigest,
+  poolActionPlan,
+  poolDestroyPlan,
+  wipePlan,
+} from "../lib/digest";
 import { StatusBadge } from "../components/StatusBadge";
 import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes } from "../lib/format";
@@ -149,6 +156,11 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
   const [wipeError, setWipeError] = useState<WipeError | null>(null);
   const [wipeBusy, setWipeBusy] = useState(false);
   const [showVirtual, setShowVirtual] = useState(false);
+  const [unmountBusyId, setUnmountBusyId] = useState<string | null>(null);
+  const [destroyTarget, setDestroyTarget] = useState<StoragePool | null>(null);
+  const [destroyName, setDestroyName] = useState("");
+  const [destroyBusy, setDestroyBusy] = useState(false);
+  const [destroyError, setDestroyError] = useState<string | null>(null);
 
   const devicesQuery = useQuery({
     queryKey: ["storage", "devices"],
@@ -264,6 +276,130 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
       }
     } finally {
       setWipeBusy(false);
+    }
+  };
+
+  const handleUnmountPool = async (pool: StoragePool) => {
+    if (unmountBusyId) return;
+    setUnmountBusyId(pool.id);
+    setNotice(null);
+    try {
+      const plan = poolActionPlan("storage.unmount", pool.id);
+      const digest = await operationDigest("storage.unmount", pool.id, plan);
+      const authorized = await requestReauth({
+        op: "storage.unmount",
+        target: pool.id,
+        actionLabel: `卸载存储池「${pool.name}」`,
+        summary: (
+          <>
+            {pool.filesystem} · {pool.mount_path}
+          </>
+        ),
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      const result = await runPoolAction(pool.id, "unmount");
+      const nextTaskId = taskIdOf(result);
+      if (nextTaskId) {
+        navigate(storageHash(null, nextTaskId));
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "卸载请求已提交",
+          message: "Core 没有返回 task_id；请刷新确认状态。",
+        });
+        refresh();
+      }
+    } catch (error) {
+      if (isEndpointMissing(error)) {
+        setNotice({
+          tone: "pending",
+          title: "后端未实现",
+          message: "卸载接口尚未提供。",
+          method: "POST",
+          path: ENDPOINTS.storagePoolUnmount(pool.id),
+        });
+      } else if (error instanceof ApiError) {
+        setNotice({
+          tone: "error",
+          title: "卸载失败",
+          message: `${error.message}（${error.code}）`,
+        });
+      } else {
+        setNotice({ tone: "error", title: "卸载失败", message: "发生未知错误" });
+      }
+    } finally {
+      setUnmountBusyId(null);
+    }
+  };
+
+  const openDestroyPool = (pool: StoragePool) => {
+    setDestroyTarget(pool);
+    setDestroyName("");
+    setDestroyError(null);
+    setNotice(null);
+  };
+
+  const handleDestroyPool = async () => {
+    if (!destroyTarget || destroyBusy) return;
+    if (destroyName.trim() !== destroyTarget.name) {
+      setDestroyError(`请输入完整的池名「${destroyTarget.name}」以确认`);
+      return;
+    }
+    const pool = destroyTarget;
+    setDestroyBusy(true);
+    setDestroyError(null);
+    try {
+      const plan = poolDestroyPlan(pool.id, pool.name);
+      const digest = await operationDigest("storage.pool.destroy", pool.id, plan);
+      const authorized = await requestReauth({
+        op: "storage.pool.destroy",
+        target: pool.id,
+        actionLabel: `删除存储池「${pool.name}」`,
+        summary: (
+          <>
+            {pool.filesystem} · {pool.mount_path} · {pool.members.length} 台成员
+          </>
+        ),
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      const result = await destroyStoragePool(pool.id, {
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      const nextTaskId = taskIdOf(result);
+      setDestroyTarget(null);
+      setDestroyName("");
+      if (nextTaskId) {
+        navigate(storageHash(null, nextTaskId));
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "删除请求已提交",
+          message: "Core 没有返回 task_id；请稍后刷新确认。",
+        });
+        refresh();
+      }
+    } catch (error) {
+      if (isEndpointMissing(error)) {
+        setDestroyTarget(null);
+        setNotice({
+          tone: "pending",
+          title: "后端未实现",
+          message: "销毁接口尚未提供。",
+          method: "POST",
+          path: ENDPOINTS.storagePoolDestroy(pool.id),
+        });
+      } else if (error instanceof ApiError) {
+        setDestroyError(`${error.message}（${error.code}）`);
+      } else {
+        setDestroyError("删除失败，请稍后重试");
+      }
+    } finally {
+      setDestroyBusy(false);
     }
   };
 
@@ -563,6 +699,7 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
                   <th>状态</th>
                   <th>挂载点</th>
                   <th>成员</th>
+                  <th className="actions-col">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -601,6 +738,38 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
                       <div className="cell-sub mono cell-wrap">
                         {pool.members.slice(0, 2).map(memberId).join(", ")}
                         {pool.members.length > 2 ? " …" : ""}
+                      </div>
+                    </td>
+                    <td className="actions-col">
+                      <div className="toolbar">
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={() => void handleUnmountPool(pool)}
+                          disabled={
+                            unmountBusyId !== null ||
+                            pool.status === "unmounted" ||
+                            pool.status === "missing"
+                          }
+                          title={
+                            pool.status === "missing"
+                              ? "成员盘离线，存储池已自动卸载"
+                              : pool.status === "unmounted"
+                                ? "存储池未挂载"
+                                : "卸载存储池"
+                          }
+                        >
+                          {unmountBusyId === pool.id ? "卸载中…" : "卸载"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--danger button--sm"
+                          onClick={() => openDestroyPool(pool)}
+                          disabled={destroyBusy}
+                          title="卸载并删除存储池，磁盘恢复为未使用"
+                        >
+                          删除
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -709,6 +878,41 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
         ) : null}
       </Modal>
 
+      <ConfirmDialog
+        open={destroyTarget !== null}
+        title="删除存储池"
+        danger
+        busy={destroyBusy}
+        confirmLabel="重新认证并删除"
+        onCancel={() => {
+          if (!destroyBusy) setDestroyTarget(null);
+        }}
+        onConfirm={() => void handleDestroyPool()}
+      >
+        {destroyTarget ? (
+          <div className="stack">
+            <p>
+              将卸载并删除 <strong>{destroyTarget.name}</strong>，擦除成员盘文件系统签名并删除池记录，
+              磁盘恢复为未使用状态；数据不可恢复。
+            </p>
+            {destroyError ? (
+              <div className="alert alert--error" role="alert">
+                <strong>{destroyError}</strong>
+              </div>
+            ) : null}
+            <label className="field">
+              <span>输入池名「{destroyTarget.name}」以确认</span>
+              <input
+                value={destroyName}
+                onChange={(event) => setDestroyName(event.target.value)}
+                placeholder={destroyTarget.name}
+                autoComplete="off"
+                className="mono"
+              />
+            </label>
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

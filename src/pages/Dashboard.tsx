@@ -1,7 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { getHealth, getSystemInfo, isApiError } from "../api/client";
+import {
+  dismissStorageAlert,
+  getHealth,
+  getSystemInfo,
+  isApiError,
+  isEndpointMissing,
+  listStorageAlerts,
+} from "../api/client";
 import type { Health, SessionUser, SystemInfo } from "../api/types";
+import { Icon } from "../components/Icon";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatKib, formatLoad, formatPercent, formatUptime } from "../lib/format";
 
@@ -77,6 +85,25 @@ export function Dashboard({ user }: DashboardProps) {
     retry: 1,
   });
 
+  const alertsQuery = useQuery({
+    queryKey: ["storage-alerts"],
+    queryFn: ({ signal }) => listStorageAlerts(signal),
+    refetchInterval: POLL_MS,
+    retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
+  });
+
+  const alerts = alertsQuery.data ?? [];
+
+  const dismissAlert = async (id: string) => {
+    try {
+      await dismissStorageAlert(id);
+    } catch {
+      // 失败时保留提示，等待下一次刷新。
+    } finally {
+      void alertsQuery.refetch();
+    }
+  };
+
   const info = infoQuery.data;
   const health = healthQuery.data;
   const failed = infoQuery.isError && !info;
@@ -128,6 +155,23 @@ export function Dashboard({ user }: DashboardProps) {
 
   return (
     <div className="stack">
+      {alerts.map((alert) => (
+        <div className="alert alert--warn alert--dismissible" key={alert.id} role="alert">
+          <div className="alert__body">
+            <Icon name="warning" size={18} />
+            <p>{alert.message}</p>
+          </div>
+          <button
+            type="button"
+            className="icon-button icon-button--sm"
+            title="关闭提示"
+            aria-label="关闭提示"
+            onClick={() => void dismissAlert(alert.id)}
+          >
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      ))}
       <HelperBanner health={health} info={info} />
 
       {healthQuery.isError ? (

@@ -3141,3 +3141,22 @@ input[type="radio"]:disabled {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.alert--dismissible {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.alert--dismissible .alert__body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.alert--dismissible .alert__body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

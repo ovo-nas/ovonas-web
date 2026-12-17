@@ -135,6 +135,15 @@ export interface StoragePool {
 }
 
 /** `GET /api/v1/storage/pools/{id}`。 */
+export interface StorageAlert {
+  id: string;
+  pool_id: string;
+  device: string;
+  message: string;
+  created_at: string;
+  dismissed_at?: string | null;
+}
+
 export interface StoragePoolDetail extends Omit<StoragePool, "members"> {
   members: Array<string | PoolMember>;
   /** 成员设备详情（推荐键）。 */
@@ -629,6 +638,8 @@ export const ENDPOINTS = {
   storagePool: (id: string) => `/storage/pools/${enc(id)}`,
   storagePoolMount: (id: string) => `/storage/pools/${enc(id)}/mount`,
   storagePoolUnmount: (id: string) => `/storage/pools/${enc(id)}/unmount`,
+  storageAlerts: "/storage/alerts",
+  storageAlertDismiss: (id: string) => `/storage/alerts/${enc(id)}/dismiss`,
   storagePoolScrub: (id: string) => `/storage/pools/${enc(id)}/scrub`,
   storagePoolDestroy: (id: string) => `/storage/pools/${enc(id)}/destroy`,
   storagePoolsPlan: "/storage/pools/plan",
