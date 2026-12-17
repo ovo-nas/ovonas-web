@@ -15,7 +15,6 @@ import {
   PendingPanel,
   TableSkeleton,
 } from "../../components/PageState";
-import { useReauth, ticketRemainingLabel } from "../../components/ReauthProvider";
 import { StatusBadge } from "../../components/StatusBadge";
 import {
   formatDateTime,
@@ -36,8 +35,6 @@ function dependencyClassLabel(value: string): string {
 }
 
 export function SettingsAbout() {
-  const { ticket, clearTicket } = useReauth();
-
   const healthQuery = useQuery({
     queryKey: ["health"],
     queryFn: ({ signal }) => getHealth(signal),
@@ -322,44 +319,7 @@ export function SettingsAbout() {
         ) : null}
       </section>
 
-      <section className="card">
-        <div className="card__head">
-          <div>
-            <h2 className="card__title">临时授权</h2>
-          </div>
-          <Icon name="key" size={18} />
-        </div>
-        {ticket ? (
-          <dl className="kv">
-            <div>
-              <dt>操作</dt>
-              <dd className="mono">{ticket.op}</dd>
-            </div>
-            <div>
-              <dt>目标</dt>
-              <dd className="mono cell-wrap">{ticket.target}</dd>
-            </div>
-            <div>
-              <dt>有效期</dt>
-              <dd>{ticketRemainingLabel(ticket)}</dd>
-            </div>
-            <div>
-              <dt>操作</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="button button--outline button--sm"
-                  onClick={clearTicket}
-                >
-                  立即清除
-                </button>
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="muted">当前没有有效的临时授权。</p>
-        )}
-      </section>
+
     </div>
   );
 }
