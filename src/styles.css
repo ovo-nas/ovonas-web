@@ -2780,10 +2780,12 @@ input[type="radio"]:disabled {
 /* 文件管理全宽工作区 */
 .content--wide {
   max-width: none;
+  height: calc(100vh - 64px);
   margin: 0;
   padding: 18px 24px 24px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -2866,6 +2868,7 @@ input[type="radio"]:disabled {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
 }
 
 .file-pane {
@@ -3434,6 +3437,7 @@ body.marquee-selecting {
 .logs-page {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 .logs-page .logs-card {
