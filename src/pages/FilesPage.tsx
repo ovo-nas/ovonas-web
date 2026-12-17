@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -33,7 +39,17 @@ import { useReauth } from "../components/ReauthProvider";
 import { Select } from "../components/Select";
 import { useTaskTips } from "../components/TaskTipsProvider";
 import { useUndo } from "../components/UndoProvider";
+import {
+  getDraggedEntries,
+  hasDraggedFiles,
+  setDraggedEntries,
+  type DraggedEntry,
+} from "../lib/fileDrag";
 import { formatBytes, formatDateTime } from "../lib/format";
+import {
+  pinnedFolderKey,
+  usePinnedFolders,
+} from "../lib/pinned";
 import { filesHash } from "../routes";
 
 interface FilesPageProps {
@@ -106,6 +122,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const { requestReauth } = useReauth();
   const { pushUndo } = useUndo();
   const { trackTask } = useTaskTips();
+  const { items: pinnedFolders, pin: pinFolderItem, unpin: unpinFolderItem } = usePinnedFolders();
   const currentPath = normalizePath(path);
   const uploadInput = useRef<HTMLInputElement>(null);
 
@@ -134,6 +151,14 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const [renameTarget, setRenameTarget] = useState<FileEntryWithPool | null>(null);
   const [renameName, setRenameName] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [marquee, setMarquee] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
 
   const [transferTarget, setTransferTarget] = useState<FileEntryWithPool | null>(null);
   const [transferPoolId, setTransferPoolId] = useState("");
@@ -579,13 +604,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const registerTransferUndo = (
     records: TransferUndoRecord[],
     mode: "copy" | "move",
+    labelPrefix?: string,
   ) => {
     if (records.length === 0) return;
     pushUndo({
-      label:
-        mode === "move"
-          ? `剪切 ${records.length} 项`
-          : `复制 ${records.length} 项`,
+      label: `${labelPrefix ?? (mode === "move" ? "剪切" : "复制")} ${records.length} 项`,
       run: async () => {
         for (const record of records) {
           const originalStatus = await waitForTaskTerminal(record.taskId);
@@ -615,6 +638,78 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         }
       },
     });
+  };
+
+  const moveDraggedEntries = async (
+    dragged: DraggedEntry[],
+    targetPoolId: string,
+    targetDir: string,
+  ) => {
+    if (dragged.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    setNotice(null);
+    const normalizedTarget = normalizePath(targetDir);
+    const records: TransferUndoRecord[] = [];
+    let moved = 0;
+    let firstError: unknown = null;
+    for (const item of dragged) {
+      if (!item.poolId) continue;
+      const destination = joinPath(normalizedTarget, item.name);
+      if (item.poolId === targetPoolId && destination === item.path) continue;
+      if (
+        item.kind === "directory" &&
+        item.poolId === targetPoolId &&
+        (normalizedTarget === item.path ||
+          normalizedTarget.startsWith(`${item.path}/`))
+      ) {
+        if (firstError === null) {
+          firstError = new ApiError(
+            0,
+            "validation.failed",
+            "不能把文件夹移动到它自己内部",
+          );
+        }
+        continue;
+      }
+      try {
+        const reference = await createFileTask(item.poolId, {
+          operation: "move",
+          source: item.path,
+          destination,
+          destination_pool_id: targetPoolId,
+          overwrite: false,
+        });
+        const taskId = taskIdOf(reference);
+        if (taskId) {
+          trackTask(taskId);
+          records.push({
+            taskId,
+            mode: "move",
+            sourcePoolId: item.poolId,
+            sourcePath: item.path,
+            destinationPoolId: targetPoolId,
+            destination,
+          });
+        }
+        moved += 1;
+      } catch (error) {
+        if (firstError === null) firstError = error;
+      }
+    }
+    if (records.length > 0) registerTransferUndo(records, "move", "移动");
+    if (firstError !== null && moved === 0) {
+      setNotice({ tone: "error", title: "移动失败", message: formatFileError(firstError) });
+    } else if (firstError !== null) {
+      setNotice({
+        tone: "warn",
+        title: `已提交 ${moved} 个移动任务，部分失败`,
+        message: formatFileError(firstError),
+      });
+    } else if (moved > 0) {
+      setSelected(new Set());
+      void listingQuery.refetch();
+    }
+    setBatchBusy(false);
   };
 
   const pasteClipboard = async () => {
@@ -927,6 +1022,125 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     }
   };
 
+  const handleRowDragStart = (
+    event: ReactDragEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+    index: number,
+  ) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("button, input, label")) {
+      event.preventDefault();
+      return;
+    }
+    const key = entryKey(entry);
+    let targets: FileEntryWithPool[];
+    if (selected.has(key) && selectedEntries.length > 0) {
+      targets = selectedEntries;
+    } else {
+      targets = [entry];
+      setSelected(new Set([key]));
+      lastClickedIndex.current = index;
+    }
+    setDraggedEntries(
+      event,
+      targets.map((item) => ({
+        poolId: entryPoolId(item),
+        poolName: poolNameById(entryPoolId(item)),
+        path: entryPath(item),
+        name: item.name,
+        kind: item.kind,
+      })),
+    );
+  };
+
+  const handleRowDragOver = (
+    event: ReactDragEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+  ) => {
+    if (entry.kind !== "directory" || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    setDragOverKey(entryKey(entry));
+  };
+
+  const handleRowDragLeave = (entry: FileEntryWithPool) => {
+    const key = entryKey(entry);
+    setDragOverKey((current) => (current === key ? null : current));
+  };
+
+  const handleRowDrop = (
+    event: ReactDragEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+  ) => {
+    if (entry.kind !== "directory") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDragOverKey(null);
+    const dragged = getDraggedEntries(event);
+    if (dragged.length === 0) return;
+    void moveDraggedEntries(dragged, entryPoolId(entry), entryPath(entry));
+  };
+
+  const handleMarqueeStart = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("tr, thead, button, input, a, label")) return;
+    const container = tableWrapRef.current;
+    if (!container) return;
+    event.preventDefault();
+    const bounds = container.getBoundingClientRect();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const additive = event.ctrlKey || event.metaKey;
+    document.body.classList.add("marquee-selecting");
+    setMarquee({ startX, startY, currentX: startX, currentY: startY });
+
+    const onMove = (moveEvent: MouseEvent) => {
+      setMarquee({
+        startX,
+        startY,
+        currentX: Math.min(Math.max(moveEvent.clientX, bounds.left), bounds.right),
+        currentY: Math.min(Math.max(moveEvent.clientY, bounds.top), bounds.bottom),
+      });
+    };
+    const onUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.classList.remove("marquee-selecting");
+      setMarquee(null);
+      const endX = Math.min(Math.max(upEvent.clientX, bounds.left), bounds.right);
+      const endY = Math.min(Math.max(upEvent.clientY, bounds.top), bounds.bottom);
+      const left = Math.min(startX, endX);
+      const right = Math.max(startX, endX);
+      const top = Math.min(startY, endY);
+      const bottom = Math.max(startY, endY);
+      if (right - left < 4 && bottom - top < 4) {
+        if (!additive) setSelected(new Set());
+        return;
+      }
+      const keys: string[] = [];
+      container
+        .querySelectorAll<HTMLTableRowElement>("tr[data-entry-key]")
+        .forEach((row) => {
+          const box = row.getBoundingClientRect();
+          const intersects =
+            box.left < right &&
+            box.right > left &&
+            box.top < bottom &&
+            box.bottom > top;
+          if (intersects && row.dataset.entryKey) keys.push(row.dataset.entryKey);
+        });
+      setSelected((previous) => {
+        const next = additive ? new Set(previous) : new Set<string>();
+        for (const key of keys) next.add(key);
+        return next;
+      });
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   const handleRowDoubleClick = (
     event: ReactMouseEvent<HTMLTableRowElement>,
     entry: FileEntryWithPool,
@@ -1066,6 +1280,32 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         if (single) openRename(single);
       },
     });
+    if (entry.kind === "directory") {
+      const poolIdForEntry = entryPoolId(entry);
+      const pinned = pinnedFolders.some(
+        (folder) => folder.poolId === poolIdForEntry && folder.path === entryPath(entry),
+      );
+      items.push({
+        key: "pin-folder",
+        label: pinned ? "取消固定" : "固定到左侧栏",
+        icon: pinned ? "close" : "folder",
+        separator: true,
+        onSelect: () => {
+          if (pinned) {
+            unpinFolderItem(
+              pinnedFolderKey({ poolId: poolIdForEntry, path: entryPath(entry) }),
+            );
+          } else {
+            pinFolderItem({
+              poolId: poolIdForEntry,
+              poolName: poolNameById(poolIdForEntry),
+              path: entryPath(entry),
+              name: entry.name,
+            });
+          }
+        },
+      });
+    }
     items.push({
       key: "copy-path",
       label: "复制路径",
@@ -1080,7 +1320,13 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const workspaceActive = !poolId ? "all" : `pool:${poolId}`;
 
   return (
-    <FileWorkspace activeKey={workspaceActive}>
+    <FileWorkspace
+      activeKey={workspaceActive}
+      currentPath={poolId ? currentPath : ""}
+      onMoveEntries={(dragged, targetPoolId, targetDir) =>
+        void moveDraggedEntries(dragged, targetPoolId, targetDir)
+      }
+    >
       <section className="file-pane card" onContextMenu={handleBackgroundContextMenu}>
         <div className="file-toolbar">
             <nav className="breadcrumb" aria-label="路径">
@@ -1307,7 +1553,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 }
               />
             ) : (
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                ref={tableWrapRef}
+                onMouseDown={handleMarqueeStart}
+              >
                 <table className="data">
                   <thead>
                     <tr>
@@ -1357,14 +1607,25 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                       return (
                         <tr
                           key={`${targetPool}:${entry.kind}:${name}`}
+                          data-entry-key={key}
+                          draggable
                           className={
-                            [isSelected ? "row--selected" : "", isCutting ? "row--cutting" : ""]
+                            [
+                              isSelected ? "row--selected" : "",
+                              isCutting ? "row--cutting" : "",
+                              dragOverKey === key ? "row--drop-target" : "",
+                            ]
                               .filter(Boolean)
                               .join(" ") || undefined
                           }
                           onClick={(event) => handleRowClick(event, entry, index)}
                           onDoubleClick={(event) => handleRowDoubleClick(event, entry)}
                           onContextMenu={(event) => handleRowContextMenu(event, entry, index)}
+                          onDragStart={(event) => handleRowDragStart(event, entry, index)}
+                          onDragEnd={() => setDragOverKey(null)}
+                          onDragOver={(event) => handleRowDragOver(event, entry)}
+                          onDragLeave={() => handleRowDragLeave(entry)}
+                          onDrop={(event) => handleRowDrop(event, entry)}
                         >
                           <td className="select-col">
                             <input
@@ -1402,6 +1663,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                                 <a
                                   className="cell-link"
                                   href={filesHash(targetPool, fullPath)}
+                                  draggable={false}
                                 >
                                   {name}
                                 </a>
@@ -1442,6 +1704,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                                 className="icon-button icon-button--sm"
                                 title="下载"
                                 aria-label={`下载 ${name}`}
+                                draggable={false}
                                 href={`/api/v1${ENDPOINTS.fileContent(targetPool, fullPath)}`}
                               >
                                 <Icon name="download" size={15} />
@@ -1650,6 +1913,18 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         onClose={() => setContextMenu(null)}
       />
 
+      {marquee ? (
+        <div
+          className="marquee-box"
+          style={{
+            left: Math.min(marquee.startX, marquee.currentX),
+            top: Math.min(marquee.startY, marquee.currentY),
+            width: Math.abs(marquee.currentX - marquee.startX),
+            height: Math.abs(marquee.currentY - marquee.startY),
+          }}
+        />
+      ) : null}
+
       <Modal
         open={transferTarget !== null}
         onClose={transferBusy ? () => undefined : () => setTransferTarget(null)}
@@ -1706,8 +1981,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                   },
                   {
                     value: "move",
-                    label: "移动（复制完成后源移入回收站）",
-                    description: "复制成功后把源移入回收站",
+                    label: "移动（复制完成后清理源）",
+                    description: "复制成功后直接清理源路径",
                   },
                 ]}
                 onChange={(next) => setTransferOperation(next as "copy" | "move")}

@@ -3171,3 +3171,83 @@ input[type="radio"]:disabled {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* 文件管理：拖动移动、框选与固定文件夹 */
+.file-place-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.file-place-row .file-place {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-place__unpin {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.file-place-row:hover .file-place__unpin,
+.file-place__unpin:focus-visible {
+  opacity: 1;
+}
+
+.file-place__unpin:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.file-sidebar__pinned {
+  padding: 3px;
+  margin: -3px;
+  border: 1px dashed transparent;
+  border-radius: 9px;
+}
+
+.file-sidebar__group--drop {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.file-place--drop {
+  outline: 2px dashed var(--line-strong);
+  outline-offset: -2px;
+}
+
+.data tbody tr[draggable="true"] {
+  cursor: grab;
+}
+
+.data tbody tr[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.data tbody tr.row--drop-target {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.marquee-box {
+  position: fixed;
+  z-index: 1050;
+  border: 1px solid var(--ink);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  pointer-events: none;
+}
+
+body.marquee-selecting {
+  user-select: none;
+  cursor: crosshair;
+}

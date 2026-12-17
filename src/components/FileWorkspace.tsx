@@ -1,27 +1,129 @@
-import type { ReactNode } from "react";
+import { useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isEndpointMissing, listStoragePools } from "../api/client";
-import { Icon } from "./Icon";
+import {
+  getDraggedEntries,
+  hasDraggedFiles,
+  type DraggedEntry,
+} from "../lib/fileDrag";
+import {
+  pinnedFolderKey,
+  usePinnedFolders,
+  type PinnedFolder,
+} from "../lib/pinned";
 import { filesHash } from "../routes";
+import { Icon } from "./Icon";
 
 interface FileWorkspaceProps {
   /** "all" | "trash" | "pool:<id>" */
   activeKey: string;
+  /** 当前池内路径，用于高亮固定文件夹。 */
+  currentPath?: string;
+  /** 拖到固定文件夹时执行移动。 */
+  onMoveEntries?: (
+    entries: DraggedEntry[],
+    targetPoolId: string,
+    targetDir: string,
+  ) => void;
   children: ReactNode;
 }
 
 /** 文件管理左侧位置栏 + 右侧内容区。 */
-export function FileWorkspace({ activeKey, children }: FileWorkspaceProps) {
+export function FileWorkspace({
+  activeKey,
+  currentPath = "",
+  onMoveEntries,
+  children,
+}: FileWorkspaceProps) {
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
     queryFn: ({ signal }) => listStoragePools(signal),
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
   const pools = poolsQuery.data ?? [];
+  const { items: pinned, pin, unpin } = usePinnedFolders();
+  const [pinDropActive, setPinDropActive] = useState(false);
+  const [moveDropKey, setMoveDropKey] = useState<string | null>(null);
 
   const placeClass = (active: boolean) =>
     active ? "file-place file-place--active" : "file-place";
+
+  const handlePinDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setPinDropActive(true);
+  };
+
+  const handlePinDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    setPinDropActive(false);
+  };
+
+  const handlePinDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPinDropActive(false);
+    setMoveDropKey(null);
+    const folders = getDraggedEntries(event).filter(
+      (entry) => entry.kind === "directory",
+    );
+    for (const entry of folders) {
+      pin({
+        poolId: entry.poolId,
+        poolName: entry.poolName ?? "存储池",
+        path: entry.path,
+        name: entry.name,
+      });
+    }
+  };
+
+  const handlePinnedDragOver = (
+    event: ReactDragEvent<HTMLAnchorElement>,
+    folder: PinnedFolder,
+  ) => {
+    if (!onMoveEntries || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    setMoveDropKey(pinnedFolderKey(folder));
+  };
+
+  const handlePinnedDragLeave = (
+    event: ReactDragEvent<HTMLAnchorElement>,
+    folder: PinnedFolder,
+  ) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    const key = pinnedFolderKey(folder);
+    setMoveDropKey((current) => (current === key ? null : current));
+  };
+
+  const handlePinnedDrop = (
+    event: ReactDragEvent<HTMLAnchorElement>,
+    folder: PinnedFolder,
+  ) => {
+    if (!onMoveEntries || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMoveDropKey(null);
+    setPinDropActive(false);
+    const entries = getDraggedEntries(event);
+    if (entries.length > 0) {
+      onMoveEntries(entries, folder.poolId, folder.path);
+    }
+  };
 
   return (
     <div className="file-workspace">
@@ -44,6 +146,53 @@ export function FileWorkspace({ activeKey, children }: FileWorkspaceProps) {
             <Icon name="trash" size={16} />
             <span>回收站</span>
           </a>
+        </div>
+
+        <div
+          className={
+            pinDropActive
+              ? "file-sidebar__group file-sidebar__pinned file-sidebar__group--drop"
+              : "file-sidebar__group file-sidebar__pinned"
+          }
+          onDragOver={handlePinDragOver}
+          onDragLeave={handlePinDragLeave}
+          onDrop={handlePinDrop}
+        >
+          <p className="file-sidebar__label">固定文件夹</p>
+          {pinned.map((folder) => {
+            const key = pinnedFolderKey(folder);
+            const active =
+              activeKey === `pool:${folder.poolId}` && currentPath === folder.path;
+            const dropActive = moveDropKey === key;
+            return (
+              <div className="file-place-row" key={key}>
+                <a
+                  className={`${placeClass(active)}${dropActive ? " file-place--drop" : ""}`}
+                  href={filesHash(folder.poolId, folder.path)}
+                  aria-current={active ? "page" : undefined}
+                  title={`${folder.poolName}:/${folder.path}`}
+                  onDragOver={(event) => handlePinnedDragOver(event, folder)}
+                  onDragLeave={(event) => handlePinnedDragLeave(event, folder)}
+                  onDrop={(event) => handlePinnedDrop(event, folder)}
+                >
+                  <Icon name="folder" size={16} />
+                  <span className="file-place__name">{folder.name}</span>
+                </a>
+                <button
+                  type="button"
+                  className="file-place__unpin"
+                  title="取消固定"
+                  aria-label={`取消固定 ${folder.name}`}
+                  onClick={() => unpin(key)}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            );
+          })}
+          {pinned.length === 0 ? (
+            <span className="file-sidebar__empty">拖入文件夹固定</span>
+          ) : null}
         </div>
 
         <div className="file-sidebar__group">
