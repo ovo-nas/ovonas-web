@@ -18,6 +18,8 @@ interface TaskProgressProps {
   onSettled?: (task: Task) => void;
   /** 提供时右上角显示关闭按钮。 */
   onDismiss?: () => void;
+  /** 紧凑模式，仅显示状态、说明与进度条（用于右下角折叠面板）。 */
+  compact?: boolean;
 }
 
 const POLL_INTERVAL_MS = 1_500;
@@ -48,7 +50,13 @@ function statusHint(task: Task): string | null {
  * - 页面刷新后只要还拿到同一个 task_id 就能继续查看；
  * - 404 且不是 `task.not_found` 时按"后端未实现"展示方法与路径。
  */
-export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgressProps) {
+export function TaskProgress({
+  taskId,
+  label,
+  onSettled,
+  onDismiss,
+  compact = false,
+}: TaskProgressProps) {
   const query = useQuery({
     queryKey: ["task", taskId],
     queryFn: ({ signal }) => getTask(taskId, signal),
@@ -124,7 +132,7 @@ export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgre
   const hint = statusHint(task);
 
   return (
-    <div className="task-progress">
+    <div className={compact ? "task-progress task-progress--compact" : "task-progress"}>
       <div className="task-progress__head">
         <div>
           <div className="task-progress__title">
@@ -136,9 +144,15 @@ export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgre
             </StatusBadge>
             <span className="muted">{label ?? task.kind}</span>
           </div>
-          <p className="cell-sub mono">
-            {task.kind} · {task.id}
-          </p>
+          {compact ? (
+            <p className="cell-sub">
+              {task.progress?.message ?? (terminal ? "已结束" : "准备中")}
+            </p>
+          ) : (
+            <p className="cell-sub mono">
+              {task.kind} · {task.id}
+            </p>
+          )}
         </div>
         <div className="button-row">
           <span className="num task-progress__percent">{Math.round(percent)}%</span>
@@ -184,26 +198,28 @@ export function TaskProgress({ taskId, label, onSettled, onDismiss }: TaskProgre
         />
       </div>
 
-      <dl className="kv kv--compact">
-        <div>
-          <dt>阶段</dt>
-          <dd>{task.progress?.stage ?? (terminal ? "已结束" : "准备中")}</dd>
-        </div>
-        <div>
-          <dt>说明</dt>
-          <dd className="cell-wrap">{task.progress?.message ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>目标</dt>
-          <dd className="mono cell-wrap">{task.target ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>创建 / 更新</dt>
-          <dd className="num">
-            {formatDateTime(task.created_at)} → {formatDateTime(task.updated_at)}
-          </dd>
-        </div>
-      </dl>
+      {compact ? null : (
+        <dl className="kv kv--compact">
+          <div>
+            <dt>阶段</dt>
+            <dd>{task.progress?.stage ?? (terminal ? "已结束" : "准备中")}</dd>
+          </div>
+          <div>
+            <dt>说明</dt>
+            <dd className="cell-wrap">{task.progress?.message ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>目标</dt>
+            <dd className="mono cell-wrap">{task.target ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>创建 / 更新</dt>
+            <dd className="num">
+              {formatDateTime(task.created_at)} → {formatDateTime(task.updated_at)}
+            </dd>
+          </div>
+        </dl>
+      )}
 
       {task.error ? (
         <div className="alert alert--error" role="alert">

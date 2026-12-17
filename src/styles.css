@@ -3099,3 +3099,37 @@ input[type="radio"]:disabled {
   transform-origin: left;
   animation: toast-progress 2s linear forwards;
 }
+
+.task-float {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 1080;
+  width: min(360px, calc(100vw - 44px));
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.task-float .task-progress {
+  gap: 8px;
+}
+
+.task-progress--compact .task-progress__head {
+  align-items: flex-start;
+}
+
+.task-progress--compact .task-progress__title {
+  gap: 6px;
+}
+
+.task-progress--compact .meter {
+  height: 5px;
+}
+
+.has-task-float .undo-toast {
+  bottom: 116px;
+}

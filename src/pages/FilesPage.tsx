@@ -244,6 +244,12 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     return () => window.clearTimeout(timer);
   }, [transferTaskId, transferTaskSettled]);
 
+  useEffect(() => {
+    if (!transferTaskId) return;
+    document.body.classList.add("has-task-float");
+    return () => document.body.classList.remove("has-task-float");
+  }, [transferTaskId]);
+
   const showTransferTask = (taskId: string) => {
     setTransferTaskId(taskId);
     setTransferTaskSettled(false);
@@ -1253,7 +1259,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
 
         {transferTaskId ? (
-          <div className="stack task-detail-block" style={{ marginBottom: 16 }}>
+          <div className="task-float">
             {transferTaskSettled ? (
               <span
                 key={transferTaskId}
@@ -1261,28 +1267,16 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 aria-hidden="true"
               />
             ) : null}
-            <div className="card__head">
-              <div>
-                <h2 className="card__title">后台文件任务</h2>
-                <p className="card__hint">后台任务</p>
-              </div>
-              <button
-                type="button"
-                className="icon-button icon-button--sm"
-                title="收起"
-                onClick={() => {
-                  setTransferTaskId(null);
-                  setTransferTaskSettled(false);
-                }}
-              >
-                <Icon name="close" size={15} />
-              </button>
-            </div>
             <TaskProgress
               taskId={transferTaskId}
+              compact
               onSettled={() => {
                 void listingQuery.refetch();
                 setTransferTaskSettled(true);
+              }}
+              onDismiss={() => {
+                setTransferTaskId(null);
+                setTransferTaskSettled(false);
               }}
             />
           </div>
