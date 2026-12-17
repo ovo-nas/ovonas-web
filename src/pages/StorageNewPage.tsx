@@ -30,6 +30,7 @@ import { useReauth } from "../components/ReauthProvider";
 import { StatusBadge } from "../components/StatusBadge";
 import { TaskProgress, poolIdFromTask } from "../components/TaskProgress";
 import { formatBytes } from "../lib/format";
+import { smartLabel, smartTone } from "../lib/status";
 import {
   BTRFS_PROFILES,
   deviceBlockReason,
@@ -90,6 +91,23 @@ function filesystemLead(filesystem: FilesystemKind): string {
   return filesystem === "ext4"
     ? "单盘、成熟稳定；不支持多盘与 Data/Metadata profile。"
     : "支持多盘、校验与 Data/Metadata profile；RAID 不是备份。";
+}
+
+function kindText(kind: string | undefined): string {
+  switch (kind) {
+    case "disk":
+      return "磁盘";
+    case "partition":
+      return "分区";
+    case "virtual":
+      return "虚拟盘";
+    case "loop":
+      return "loop";
+    case "optical":
+      return "光驱";
+    default:
+      return kind ?? "设备";
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -173,6 +191,7 @@ function StorageWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
+  const [showVirtual, setShowVirtual] = useState(false);
 
   const devicesQuery = useQuery({
     queryKey: ["storage", "devices"],
@@ -451,6 +470,26 @@ function StorageWizard() {
         />
       );
     }
+
+    const physicalDisks = devices.filter(
+      (device) =>
+        device.kind !== "partition" &&
+        device.kind !== "loop" &&
+        device.kind !== "optical",
+    );
+    const availableDisks = physicalDisks.filter(
+      (device) => Boolean(device.stable_id) && deviceBlockReason(device) === null,
+    );
+    const protectedDisks = physicalDisks.filter(
+      (device) => !availableDisks.includes(device),
+    );
+    const virtualDevices = devices.filter(
+      (device) =>
+        device.kind === "loop" ||
+        device.kind === "optical" ||
+        device.kind === "partition",
+    );
+
     if (devices.length === 0) {
       return (
         <EmptyPanel
@@ -472,53 +511,151 @@ function StorageWizard() {
 
     return (
       <div className="stack">
-        <div className="device-list">
-          {devices.map((device) => {
-            const reason = deviceBlockReason(device);
-            const stableId = device.stable_id ?? null;
-            const checked = stableId !== null && selected.includes(stableId);
-            const disabled = reason !== null || stableId === null;
-            return (
-              <label
-                key={device.id}
-                className={`device-option${checked ? " device-option--selected" : ""}${
-                  disabled ? " device-option--disabled" : ""
-                }`}
+        <div className="device-layout">
+          <div className="device-section__head">
+            <div>
+              <h3 className="device-section__title">可选择的空闲磁盘</h3>
+              <p className="card__hint">
+                {filesystem === "ext4"
+                  ? "ext4 只能选择一块磁盘。"
+                  : "可多选磁盘创建 Btrfs 存储池。"}
+              </p>
+            </div>
+            <span className="tag">{availableDisks.length} 块</span>
+          </div>
+
+          {availableDisks.length === 0 ? (
+            <div className="device-empty">
+              当前没有可选用的空闲磁盘；系统盘、已锁定、已挂载或已被存储池占用的设备已折叠到下方。
+            </div>
+          ) : (
+            <div className="device-grid">
+              {availableDisks.map((device) => {
+                const stableId = device.stable_id ?? "";
+                const checked = selected.includes(stableId);
+                const health = device.smart?.health;
+                return (
+                  <label
+                    key={device.id}
+                    className={`device-card device-card--selectable${checked ? " device-card--selected" : ""}`}
+                  >
+                    <input
+                      type={filesystem === "ext4" ? "radio" : "checkbox"}
+                      name="pool-device"
+                      checked={checked}
+                      onChange={() => {
+                        if (stableId) toggleDevice(stableId);
+                      }}
+                      aria-label={`选择 ${device.model ?? device.name ?? stableId}`}
+                    />
+                    <header className="device-card__head">
+                      <div className="device-card__identity">
+                        <div className="device-card__title">
+                          {device.model ?? "未知型号"}
+                        </div>
+                        <div className="device-card__meta mono">
+                          {device.name ?? device.path ?? device.id}
+                          <span className="tag tag--inline">
+                            {kindText(device.kind)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="device-card__size">
+                        {formatBytes(device.size_bytes)}
+                      </div>
+                    </header>
+                    <div className="device-card__badges">
+                      <StatusBadge
+                        tone={smartTone(health)}
+                        title={device.smart?.message ?? undefined}
+                      >
+                        SMART {smartLabel(health)}
+                      </StatusBadge>
+                      {device.smart?.temperature_celsius !== null &&
+                      device.smart?.temperature_celsius !== undefined ? (
+                        <span className="tag">
+                          {device.smart.temperature_celsius} °C
+                        </span>
+                      ) : null}
+                      {device.transport ? (
+                        <span className="tag">{device.transport}</span>
+                      ) : null}
+                      {checked ? <span className="tag">已选择</span> : null}
+                    </div>
+                    <div className="device-card__stable mono" title="稳定标识">
+                      {deviceLabel(device)}
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          {protectedDisks.length > 0 ? (
+            <details className="device-more">
+              <summary>
+                受保护 / 不可用设备（{protectedDisks.length}）
+                <span className="muted"> · 系统盘、已锁定、已挂载或已被池占用</span>
+              </summary>
+              <div className="device-grid device-grid--protected">
+                {protectedDisks.map((device) => {
+                  const reason = deviceBlockReason(device) ?? "不可用";
+                  return (
+                    <article
+                      className="device-card device-card--protected"
+                      key={device.id}
+                    >
+                      <header className="device-card__head">
+                        <div className="device-card__identity">
+                          <div className="device-card__title">
+                            {device.model ?? "未知型号"}
+                          </div>
+                          <div className="device-card__meta mono">
+                            {device.name ?? device.path ?? device.id}
+                            <span className="tag tag--inline">
+                              {kindText(device.kind)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="device-card__size">
+                          {formatBytes(device.size_bytes)}
+                        </div>
+                      </header>
+                      <div className="device-card__stable mono" title="稳定标识">
+                        {deviceLabel(device)}
+                      </div>
+                      <p className="device-card__reason" title={reason}>
+                        <Icon name="lock" size={12} /> {reason}
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            </details>
+          ) : null}
+
+          {virtualDevices.length > 0 ? (
+            <div className="device-virtual">
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setShowVirtual((current) => !current)}
               >
-                <input
-                  type={filesystem === "ext4" ? "radio" : "checkbox"}
-                  name="pool-device"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={() => {
-                    if (stableId) toggleDevice(stableId);
-                  }}
-                />
-                <span className="device-option__body">
-                  <span className="device-option__title">
-                    {device.model ?? "未知型号"}
-                    <span className="muted">{formatBytes(device.size_bytes)}</span>
-                  </span>
-                  <span className="cell-sub mono cell-wrap">{deviceLabel(device)}</span>
-                  <span className="device-option__meta">
-                    {device.name ? <span className="tag">{device.name}</span> : null}
-                    {device.kind ? <span className="tag">{device.kind}</span> : null}
-                    {device.transport ? <span className="tag">{device.transport}</span> : null}
-                    {device.filesystem ? <span className="tag">{device.filesystem}</span> : null}
-                    {device.smart?.temperature_celsius !== null &&
-                    device.smart?.temperature_celsius !== undefined ? (
-                      <span className="tag">{device.smart.temperature_celsius} °C</span>
-                    ) : null}
-                  </span>
-                  {disabled ? (
-                    <span className="device-option__lock">
-                      <Icon name="lock" size={12} /> {reason ?? "缺少稳定标识"}
-                    </span>
-                  ) : null}
-                </span>
-              </label>
-            );
-          })}
+                {showVirtual ? "隐藏" : "显示"} 额外设备（loop / 光驱 / 分区，{virtualDevices.length}）
+              </button>
+              {showVirtual ? (
+                <div className="device-virtual__list">
+                  {virtualDevices.map((device) => (
+                    <div className="device-virtual__row" key={device.id}>
+                      <span className="mono">{device.name ?? device.id}</span>
+                      <span>{kindText(device.kind)}</span>
+                      <span>{formatBytes(device.size_bytes)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <p className="muted">
           {filesystem === "ext4"

@@ -2677,3 +2677,39 @@ input[type="radio"]:disabled {
   border-radius: 9px;
   background: var(--rail);
 }
+
+/* 创建存储池：可选设备卡片 */
+.device-card--selectable {
+  position: relative;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.device-card--selectable:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.device-card--selectable > input[type="checkbox"],
+.device-card--selectable > input[type="radio"] {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.device-card--selectable .device-card__head {
+  padding-right: 26px;
+}
+
+.device-card--selected {
+  border-color: var(--ink);
+  background: var(--hover);
+}
+
+.device-card--protected .device-card__reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
