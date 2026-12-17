@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
+  deleteFile,
   emptyTrash,
   isEndpointMissing,
   listStoragePools,
@@ -11,6 +12,7 @@ import {
   restoreTrash,
 } from "../api/client";
 import { ENDPOINTS, type TrashItem } from "../api/endpoints";
+import { ContextMenu, type ContextMenuItem } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { FileWorkspace } from "../components/FileWorkspace";
@@ -21,6 +23,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
+import { useUndo } from "../components/UndoProvider";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { filesHash } from "../routes";
 
@@ -41,8 +44,14 @@ function kindLabel(kind: TrashItem["kind"]): string {
 
 export function RecycleBinPage() {
   const { requestReauth } = useReauth();
+  const { pushUndo } = useUndo();
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    row: TrashRow | null;
+  } | null>(null);
 
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
@@ -98,6 +107,15 @@ export function RecycleBinPage() {
     setNotice(null);
     try {
       await restoreTrash(row.poolId, row.trashed_name);
+      const originalPath = row.original_path;
+      if (originalPath) {
+        pushUndo({
+          label: `恢复「${originalDisplayName(row)}」`,
+          run: async () => {
+            await deleteFile(row.poolId, originalPath);
+          },
+        });
+      }
       setNotice({
         tone: "ok",
         title: "已恢复到原路径",
@@ -175,9 +193,61 @@ export function RecycleBinPage() {
     }
   };
 
+  const contextMenuItems: ContextMenuItem[] = (() => {
+    if (!contextMenu) return [];
+    if (!contextMenu.row) {
+      return [
+        {
+          key: "refresh",
+          label: "刷新",
+          icon: "refresh",
+          onSelect: refresh,
+        },
+      ];
+    }
+    const row = contextMenu.row;
+    const busy = busyKey !== null;
+    return [
+      {
+        key: "restore",
+        label: "恢复到原位置",
+        icon: "arrow-left",
+        disabled: busy,
+        onSelect: () => void handleRestore(row),
+      },
+      {
+        key: "copy-path",
+        label: "复制原路径",
+        icon: "info",
+        onSelect: () => {
+          const text = `${row.poolName}:/${row.original_path}`;
+          void navigator.clipboard
+            .writeText(text)
+            .then(() => setNotice({ tone: "ok", title: "路径已复制", message: text }))
+            .catch(() => setNotice({ tone: "error", title: "复制路径失败", message: text }));
+        },
+      },
+      {
+        key: "purge",
+        label: "永久删除",
+        icon: "trash",
+        danger: true,
+        separator: true,
+        disabled: busy,
+        onSelect: () => void handlePurge(row),
+      },
+    ];
+  })();
+
   return (
     <FileWorkspace activeKey="trash">
-      <section className="file-pane card">
+      <section
+        className="file-pane card"
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setContextMenu({ x: event.clientX, y: event.clientY, row: null });
+        }}
+      >
         <div className="file-toolbar">
           <span className="file-toolbar__count">共 {rows.length} 项</span>
           <div className="toolbar">
@@ -281,7 +351,14 @@ export function RecycleBinPage() {
                     busyKey === `restore:${row.poolId}:${row.trashed_name}` ||
                     busyKey === `purge:${row.poolId}:${row.trashed_name}`;
                   return (
-                    <tr key={`${row.poolId}:${row.trashed_name}`}>
+                    <tr
+                      key={`${row.poolId}:${row.trashed_name}`}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setContextMenu({ x: event.clientX, y: event.clientY, row });
+                      }}
+                    >
                       <td>
                         <div className="file-cell">
                           <span
@@ -337,6 +414,13 @@ export function RecycleBinPage() {
           </div>
         )}
       </section>
+      <ContextMenu
+        open={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={() => setContextMenu(null)}
+      />
     </FileWorkspace>
   );
 }

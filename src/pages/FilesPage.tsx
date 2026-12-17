@@ -6,15 +6,19 @@ import {
   createDirectory,
   createFileTask,
   deleteFile,
+  getTask,
   isEndpointMissing,
   listFiles,
   listStoragePools,
   purgeFile,
   purgeFiles,
+  renameFile,
+  restoreTrash,
   taskIdOf,
   uploadFiles,
 } from "../api/client";
 import { ENDPOINTS, type FileEntry } from "../api/endpoints";
+import { ContextMenu, type ContextMenuItem } from "../components/ContextMenu";
 import { Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
@@ -28,6 +32,7 @@ import {
 import { useReauth } from "../components/ReauthProvider";
 import { Select } from "../components/Select";
 import { TaskProgress } from "../components/TaskProgress";
+import { useUndo } from "../components/UndoProvider";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { filesHash } from "../routes";
 
@@ -73,8 +78,33 @@ function compareCodePoints(left: string, right: string): number {
   return 0;
 }
 
+const TERMINAL_TASK_STATUS = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
+
+async function waitForTaskTerminal(taskId: string): Promise<string> {
+  for (;;) {
+    const task = await getTask(taskId);
+    if (TERMINAL_TASK_STATUS.has(task.status)) return task.status;
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+  }
+}
+
+function trashedNameFrom(trashedTo: string): string {
+  const parts = trashedTo.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? "";
+}
+
+interface TransferUndoRecord {
+  taskId: string;
+  mode: "copy" | "move";
+  sourcePoolId: string;
+  sourcePath: string;
+  destinationPoolId: string;
+  destination: string;
+}
+
 export function FilesPage({ poolId, path }: FilesPageProps) {
   const { requestReauth } = useReauth();
+  const { pushUndo } = useUndo();
   const currentPath = normalizePath(path);
   const uploadInput = useRef<HTMLInputElement>(null);
 
@@ -95,6 +125,14 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     items: { poolId: string; sourcePath: string; name: string }[];
   } | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    entry: FileEntryWithPool | null;
+  } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<FileEntryWithPool | null>(null);
+  const [renameName, setRenameName] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
 
   const [transferTarget, setTransferTarget] = useState<FileEntryWithPool | null>(null);
   const [transferPoolId, setTransferPoolId] = useState("");
@@ -244,11 +282,27 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     const targetPath = poolId ? currentPath : "";
     setUploading(true);
     setNotice(null);
+    const uploadedNames: string[] = [];
+    const registerUploadUndo = () => {
+      if (uploadedNames.length === 0) return;
+      const names = [...uploadedNames];
+      uploadedNames.length = 0;
+      pushUndo({
+        label: `上传 ${names.length} 个文件`,
+        run: async () => {
+          for (const name of names) {
+            await deleteFile(targetPool, joinPath(targetPath, name));
+          }
+        },
+      });
+    };
     try {
       // 逐个上传，避免一次并发把 Helper 的 I/O 队列打满。
       for (const file of files) {
         await uploadFiles(targetPool, targetPath, [file]);
+        uploadedNames.push(file.name);
       }
+      registerUploadUndo();
       setNotice({
         tone: "ok",
         title: `已上传 ${files.length} 个文件`,
@@ -256,6 +310,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       });
       void listingQuery.refetch();
     } catch (error) {
+      registerUploadUndo();
       if (isEndpointMissing(error)) {
         setNotice({
           tone: "pending",
@@ -297,7 +352,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     setCreatingFolder(true);
     setNotice(null);
     try {
-      await createDirectory(targetPool, poolId ? currentPath : "", name);
+      const parent = poolId ? currentPath : "";
+      const createdPath = joinPath(parent, name);
+      await createDirectory(targetPool, parent, name);
+      pushUndo({
+        label: `新建文件夹「${name}」`,
+        run: async () => {
+          await deleteFile(targetPool, createdPath);
+        },
+      });
       setFolderOpen(false);
       setFolderName("");
       setNotice({
@@ -339,9 +402,9 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     return "请求失败，请稍后重试。";
   };
 
-  const copySelected = (mode: "copy" | "move") => {
-    if (selectedEntries.length === 0) return;
-    const items = selectedEntries.map((entry) => ({
+  const copyEntries = (targets: FileEntryWithPool[], mode: "copy" | "move") => {
+    if (targets.length === 0) return;
+    const items = targets.map((entry) => ({
       poolId: entryPoolId(entry),
       sourcePath: entryPath(entry),
       name: entry.name,
@@ -354,6 +417,10 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     });
   };
 
+  const copySelected = (mode: "copy" | "move") => {
+    copyEntries(selectedEntries, mode);
+  };
+
   const deleteEntries = async (targets: FileEntryWithPool[]) => {
     if (targets.length === 0 || batchBusy) return;
     const active = targets.filter((entry) => Boolean(entryPoolId(entry)));
@@ -362,15 +429,28 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     setNotice(null);
     let deleted = 0;
     let firstError: unknown = null;
+    const restoreItems: { poolId: string; trashedName: string }[] = [];
     for (const entry of active) {
       const targetPool = entryPoolId(entry);
       const fullPath = entryPath(entry);
       try {
-        await deleteFile(targetPool, fullPath);
+        const result = await deleteFile(targetPool, fullPath);
+        const trashedName = trashedNameFrom(result.trashed_to);
+        if (trashedName) restoreItems.push({ poolId: targetPool, trashedName });
         deleted += 1;
       } catch (error) {
         if (firstError === null) firstError = error;
       }
+    }
+    if (restoreItems.length > 0) {
+      pushUndo({
+        label: `删除 ${restoreItems.length} 项`,
+        run: async () => {
+          for (const item of restoreItems) {
+            await restoreTrash(item.poolId, item.trashedName);
+          }
+        },
+      });
     }
     setSelected((previous) => {
       const next = new Set(previous);
@@ -440,14 +520,13 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     }
   };
 
-  const permanentDeleteSelected = async () => {
-    if (selectedEntries.length === 0 || batchBusy) return;
-    if (selectedEntries.length === 1) {
-      const [only] = selectedEntries;
+  const permanentDeleteTargets = async (targets: FileEntryWithPool[]) => {
+    if (targets.length === 0 || batchBusy) return;
+    if (targets.length === 1) {
+      const [only] = targets;
       if (only) await permanentDeleteEntry(only);
       return;
     }
-    const targets = [...selectedEntries];
     const items = targets
       .map((entry) => ({ poolId: entryPoolId(entry), path: entryPath(entry) }))
       .filter((item) => Boolean(item.poolId && item.path));
@@ -500,6 +579,51 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     }
   };
 
+  const permanentDeleteSelected = async () => {
+    await permanentDeleteTargets(selectedEntries);
+  };
+
+  const registerTransferUndo = (
+    records: TransferUndoRecord[],
+    mode: "copy" | "move",
+  ) => {
+    if (records.length === 0) return;
+    pushUndo({
+      label:
+        mode === "move"
+          ? `剪切 ${records.length} 项`
+          : `复制 ${records.length} 项`,
+      run: async () => {
+        for (const record of records) {
+          const originalStatus = await waitForTaskTerminal(record.taskId);
+          if (originalStatus !== "succeeded") continue;
+          if (record.mode === "copy") {
+            await deleteFile(record.destinationPoolId, record.destination);
+          } else {
+            const reference = await createFileTask(record.destinationPoolId, {
+              operation: "move",
+              source: record.destination,
+              destination: record.sourcePath,
+              destination_pool_id: record.sourcePoolId,
+              overwrite: false,
+            });
+            const inverseTaskId = taskIdOf(reference);
+            if (inverseTaskId) {
+              const inverseStatus = await waitForTaskTerminal(inverseTaskId);
+              if (inverseStatus !== "succeeded") {
+                throw new ApiError(
+                  0,
+                  "undo.failed",
+                  `撤销移动失败（${inverseStatus}）`,
+                );
+              }
+            }
+          }
+        }
+      },
+    });
+  };
+
   const pasteClipboard = async () => {
     if (!clipboard || batchBusy) return;
     if (!poolId) {
@@ -515,6 +639,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     let submitted = 0;
     let firstError: unknown = null;
     let firstTask: string | null = null;
+    const undoRecords: TransferUndoRecord[] = [];
     for (const item of clipboard.items) {
       const destination = joinPath(currentPath, item.name);
       if (item.poolId === poolId && destination === item.sourcePath) {
@@ -534,13 +659,24 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           overwrite: false,
         });
         const taskId = taskIdOf(reference);
-        if (!firstTask && taskId) firstTask = taskId;
+        if (taskId) {
+          if (!firstTask) firstTask = taskId;
+          undoRecords.push({
+            taskId,
+            mode: clipboard.mode,
+            sourcePoolId: item.poolId,
+            sourcePath: item.sourcePath,
+            destinationPoolId: poolId,
+            destination,
+          });
+        }
         submitted += 1;
       } catch (error) {
         if (firstError === null) firstError = error;
       }
     }
     if (firstTask) setTransferTaskId(firstTask);
+    if (undoRecords.length > 0) registerTransferUndo(undoRecords, clipboard.mode);
     if (firstError !== null && submitted === 0) {
       setNotice({ tone: "error", title: "粘贴失败", message: formatFileError(firstError) });
     } else if (firstError !== null) {
@@ -667,6 +803,21 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         overwrite: transferOverwrite,
       });
       const nextTaskId = taskIdOf(reference);
+      if (nextTaskId) {
+        registerTransferUndo(
+          [
+            {
+              taskId: nextTaskId,
+              mode: transferOperation,
+              sourcePoolId: targetPool,
+              sourcePath: source,
+              destinationPoolId: targetPool,
+              destination,
+            },
+          ],
+          transferOperation,
+        );
+      }
       setTransferTarget(null);
       if (nextTaskId) {
         setTransferTaskId(nextTaskId);
@@ -711,11 +862,243 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     setUploadOpen(true);
   };
 
+  const downloadEntry = (entry: FileEntryWithPool) => {
+    const targetPool = entryPoolId(entry);
+    if (!targetPool) return;
+    const fullPath = entryPath(entry);
+    const link = document.createElement("a");
+    link.href = `/api/v1${ENDPOINTS.fileContent(targetPool, fullPath)}`;
+    link.download = entry.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const openEntry = (entry: FileEntryWithPool) => {
+    const targetPool = entryPoolId(entry);
+    if (!targetPool) return;
+    if (entry.kind === "directory") {
+      window.location.hash = filesHash(targetPool, entryPath(entry));
+    } else if (entry.kind === "file") {
+      downloadEntry(entry);
+    }
+  };
+
+  const copyEntryPath = async (entry: FileEntryWithPool) => {
+    const targetPool = entryPoolId(entry);
+    const text = `${poolNameById(targetPool)}:/${entryPath(entry)}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice({ tone: "ok", title: "路径已复制", message: text });
+    } catch {
+      setNotice({ tone: "error", title: "复制路径失败", message: text });
+    }
+  };
+
+  const openRename = (entry: FileEntryWithPool) => {
+    setRenameTarget(entry);
+    setRenameName(entry.name);
+    setNotice(null);
+  };
+
+  const handleRename = async () => {
+    if (!renameTarget || renameBusy) return;
+    const targetPool = entryPoolId(renameTarget);
+    if (!targetPool) return;
+    const name = renameName.trim();
+    if (!name || name === "." || name === ".." || name.includes("/")) {
+      setNotice({ tone: "error", title: "名称不合法", message: "名称不能为空，也不能包含 /" });
+      return;
+    }
+    const oldPath = entryPath(renameTarget);
+    const destination = joinPath(parentPath(oldPath), name);
+    if (destination === oldPath) {
+      setRenameTarget(null);
+      return;
+    }
+    setRenameBusy(true);
+    setNotice(null);
+    try {
+      await renameFile(targetPool, oldPath, destination);
+      pushUndo({
+        label: `重命名「${renameTarget.name}」`,
+        run: async () => {
+          await renameFile(targetPool, destination, oldPath);
+        },
+      });
+      setRenameTarget(null);
+      setNotice({
+        tone: "ok",
+        title: "已重命名",
+        message: `/${destination}`,
+      });
+      void listingQuery.refetch();
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        title: "重命名失败",
+        message: formatFileError(error),
+      });
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const handleRowDoubleClick = (
+    event: ReactMouseEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+  ) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("a, button, input, label")) return;
+    openEntry(entry);
+  };
+
+  const handleRowContextMenu = (
+    event: ReactMouseEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+    index: number,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const key = entryKey(entry);
+    if (!selected.has(key)) {
+      setSelected(new Set([key]));
+      lastClickedIndex.current = index;
+    }
+    setContextMenu({ x: event.clientX, y: event.clientY, entry });
+  };
+
+  const handleBackgroundContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    setContextMenu({ x: event.clientX, y: event.clientY, entry: null });
+  };
+
+  const buildContextMenuItems = (): ContextMenuItem[] => {
+    if (!contextMenu) return [];
+    if (!contextMenu.entry) {
+      return [
+        {
+          key: "refresh",
+          label: "刷新",
+          icon: "refresh",
+          onSelect: refresh,
+        },
+        {
+          key: "new-folder",
+          label: "新建文件夹",
+          icon: "plus",
+          disabled: !canBrowse,
+          onSelect: openFolderModal,
+        },
+        {
+          key: "upload",
+          label: "上传",
+          icon: "upload",
+          disabled: !canBrowse || uploading,
+          onSelect: triggerUpload,
+        },
+        {
+          key: "paste",
+          label: "粘贴",
+          shortcut: "Ctrl+V",
+          separator: true,
+          disabled: !poolId || !clipboard || batchBusy,
+          onSelect: () => void pasteClipboard(),
+        },
+        {
+          key: "select-all",
+          label: "全选",
+          shortcut: "Ctrl+A",
+          separator: true,
+          disabled: entries.length === 0,
+          onSelect: () => setSelected(new Set(entries.map(entryKey))),
+        },
+      ];
+    }
+    const entry = contextMenu.entry;
+    const key = entryKey(entry);
+    const targets = selected.has(key) ? selectedEntries : [entry];
+    const activeTargets = targets.length > 0 ? targets : [entry];
+    const single = activeTargets.length === 1 ? activeTargets[0] : null;
+    const items: ContextMenuItem[] = [];
+    if (entry.kind === "directory") {
+      items.push({
+        key: "open",
+        label: "打开",
+        icon: "folder",
+        onSelect: () => openEntry(entry),
+      });
+    } else if (entry.kind === "file") {
+      items.push({
+        key: "download",
+        label: "下载",
+        icon: "download",
+        onSelect: () => downloadEntry(entry),
+      });
+    }
+    items.push({
+      key: "transfer",
+      label: "复制/移动到…",
+      icon: "layers",
+      disabled: !single,
+      onSelect: () => {
+        if (single) openTransfer(single, "copy");
+      },
+    });
+    items.push({
+      key: "copy",
+      label: "复制",
+      shortcut: "Ctrl+C",
+      separator: true,
+      onSelect: () => copyEntries(activeTargets, "copy"),
+    });
+    items.push({
+      key: "cut",
+      label: "剪切",
+      shortcut: "Ctrl+X",
+      onSelect: () => copyEntries(activeTargets, "move"),
+    });
+    items.push({
+      key: "delete",
+      label: "删除",
+      icon: "trash",
+      shortcut: "Delete",
+      separator: true,
+      onSelect: () => void deleteEntries(activeTargets),
+    });
+    items.push({
+      key: "permanent-delete",
+      label: "永久删除",
+      icon: "trash",
+      shortcut: "Shift+Delete",
+      danger: true,
+      onSelect: () => void permanentDeleteTargets(activeTargets),
+    });
+    items.push({
+      key: "rename",
+      label: "重命名",
+      separator: true,
+      disabled: !single,
+      onSelect: () => {
+        if (single) openRename(single);
+      },
+    });
+    items.push({
+      key: "copy-path",
+      label: "复制路径",
+      icon: "info",
+      onSelect: () => void copyEntryPath(entry),
+    });
+    return items;
+  };
+
+  const contextMenuItems = buildContextMenuItems();
+
   const workspaceActive = !poolId ? "all" : `pool:${poolId}`;
 
   return (
     <FileWorkspace activeKey={workspaceActive}>
-      <section className="file-pane card">
+      <section className="file-pane card" onContextMenu={handleBackgroundContextMenu}>
         <div className="file-toolbar">
             <nav className="breadcrumb" aria-label="路径">
               <a href={filesHash(null, "")} className="breadcrumb__item">
@@ -750,6 +1133,57 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               ) : null}
             </nav>
           <div className="toolbar">
+            {selectedEntries.length > 0 ? (
+              <>
+                <span className="selection-count">
+                  已选择 {selectedEntries.length} 项{batchBusy ? " · 处理中…" : ""}
+                </span>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => copySelected("copy")}
+                  disabled={batchBusy}
+                  title="复制（Ctrl+C）"
+                >
+                  复制
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => copySelected("move")}
+                  disabled={batchBusy}
+                  title="剪切（Ctrl+X）"
+                >
+                  剪切
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => void deleteEntries(selectedEntries)}
+                  disabled={batchBusy}
+                  title="删除（Delete）"
+                >
+                  删除
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => void permanentDeleteSelected()}
+                  disabled={batchBusy}
+                  title="永久删除（Shift+Delete）"
+                >
+                  永久删除
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => setSelected(new Set())}
+                >
+                  取消选择
+                </button>
+              </>
+            ) : (
+              <>
             <button
               type="button"
               className="button button--outline"
@@ -803,60 +1237,12 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 void handleUpload(files, targetPool);
               }}
             />
+              </>
+            )}
           </div>
         </div>
 
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
-
-        {selectedEntries.length > 0 ? (
-          <div className="selection-bar">
-            <span className="selection-bar__count">
-              已选择 <strong>{selectedEntries.length}</strong> 项
-              {batchBusy ? " · 处理中…" : ""}
-            </span>
-            <div className="toolbar">
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => copySelected("copy")}
-                disabled={batchBusy}
-              >
-                复制 <kbd>Ctrl+C</kbd>
-              </button>
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => copySelected("move")}
-                disabled={batchBusy}
-              >
-                剪切 <kbd>Ctrl+X</kbd>
-              </button>
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => void deleteEntries(selectedEntries)}
-                disabled={batchBusy}
-              >
-                删除 <kbd>Delete</kbd>
-              </button>
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => void permanentDeleteSelected()}
-                disabled={batchBusy}
-              >
-                永久删除 <kbd>Shift+Delete</kbd>
-              </button>
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => setSelected(new Set())}
-              >
-                取消选择
-              </button>
-            </div>
-          </div>
-        ) : null}
 
         {transferTaskId ? (
           <div className="stack" style={{ marginBottom: 16 }}>
@@ -1004,6 +1390,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                           key={`${targetPool}:${entry.kind}:${name}`}
                           className={isSelected ? "row--selected" : undefined}
                           onClick={(event) => handleRowClick(event, entry, index)}
+                          onDoubleClick={(event) => handleRowDoubleClick(event, entry)}
+                          onContextMenu={(event) => handleRowContextMenu(event, entry, index)}
                         >
                           <td className="select-col">
                             <input
@@ -1235,6 +1623,59 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           <p className="muted">名称不能包含 /，也不能是 . 或 ..；不会自动创建上级目录。</p>
         </form>
       </Modal>
+
+      <Modal
+        open={renameTarget !== null}
+        onClose={renameBusy ? () => undefined : () => setRenameTarget(null)}
+        title="重命名"
+        subtitle={renameTarget ? `/${entryPath(renameTarget)}` : undefined}
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => setRenameTarget(null)}
+              disabled={renameBusy}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="button button--solid"
+              onClick={() => void handleRename()}
+              disabled={renameBusy || renameName.trim().length === 0}
+            >
+              {renameBusy ? "保存中…" : "保存"}
+            </button>
+          </>
+        }
+      >
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleRename();
+          }}
+        >
+          <label className="field">
+            <span>新名称</span>
+            <input
+              value={renameName}
+              onChange={(event) => setRenameName(event.target.value)}
+              autoComplete="off"
+              autoFocus
+            />
+          </label>
+        </form>
+      </Modal>
+
+      <ContextMenu
+        open={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={() => setContextMenu(null)}
+      />
 
       <Modal
         open={transferTarget !== null}

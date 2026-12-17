@@ -680,8 +680,15 @@ export async function uploadFiles(
   }
 }
 
-export function deleteFile(poolId: string, path: string): Promise<void> {
-  return request<void>(ENDPOINTS.fileDelete(poolId, path), { method: "DELETE" });
+export interface FileDeleteResult {
+  original_path: string;
+  trashed_to: string;
+}
+
+export function deleteFile(poolId: string, path: string): Promise<FileDeleteResult> {
+  return request<FileDeleteResult>(ENDPOINTS.fileDelete(poolId, path), {
+    method: "DELETE",
+  });
 }
 
 /** 提交后台复制/移动任务；返回任务引用，关闭页面也会继续执行。 */
@@ -692,6 +699,19 @@ export function createFileTask(
   return request<TaskReference>(ENDPOINTS.fileTasks(poolId), {
     method: "POST",
     body: payload,
+  });
+}
+
+/** 重命名或同池移动文件/目录。 */
+export function renameFile(
+  poolId: string,
+  from: string,
+  to: string,
+  overwrite = false,
+): Promise<FileEntry> {
+  return request<FileEntry>(ENDPOINTS.fileRename(poolId), {
+    method: "POST",
+    body: { from, to, overwrite },
   });
 }
 

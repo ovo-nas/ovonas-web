@@ -650,6 +650,7 @@ export const ENDPOINTS = {
   filePurge: (poolId: string, path: string) =>
     `/storage/pools/${enc(poolId)}/files/purge?path=${encodeURIComponent(path)}`,
   filePurgeBatch: `/storage/files/purge`,
+  fileRename: (poolId: string) => `/storage/pools/${enc(poolId)}/files/rename`,
   trash: (poolId: string) => `/storage/pools/${enc(poolId)}/trash`,
   trashRestore: (poolId: string) => `/storage/pools/${enc(poolId)}/trash/restore`,
 
