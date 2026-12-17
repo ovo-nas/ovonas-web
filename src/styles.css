@@ -3133,3 +3133,11 @@ input[type="radio"]:disabled {
 .has-task-float .undo-toast {
   bottom: 116px;
 }
+
+.reauth-summary {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

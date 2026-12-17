@@ -44,12 +44,6 @@ interface ReauthContextValue {
 
 const ReauthContext = createContext<ReauthContextValue | null>(null);
 
-interface ReauthProviderProps {
-  /** 宿主机管理员用户名默认值（通常是当前登录名）。 */
-  defaultHostUser: string;
-  children: ReactNode;
-}
-
 interface DialogError {
   code: string;
   message: string;
@@ -74,10 +68,9 @@ export function reauthDigest(op: string, target: string, plan: unknown): Promise
  * - 返回 ticket 表示密码已通过，接下来调用真正的业务接口即可，
  *   `client.ts` 会自动带上 `X-Ovonas-Ticket`。
  */
-export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProps) {
+export function ReauthProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<PendingReauth | null>(null);
   const [ticket, setTicket] = useState<StoredTicket | null>(() => getReauthTicket());
-  const [username, setUsername] = useState(defaultHostUser);
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<DialogError | null>(null);
@@ -99,13 +92,12 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
   const requestReauth = useCallback(
     (options: ReauthOptions) =>
       new Promise<ReauthResponse | null>((resolve) => {
-        setUsername((current) => current.trim() || defaultHostUser);
         setPassword("");
         setError(null);
         setSubmitting(false);
         setPending({ options, resolve });
       }),
-    [defaultHostUser],
+    [],
   );
 
   const close = useCallback(() => {
@@ -128,13 +120,8 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
       event.preventDefault();
       if (!pending || submitting) return;
 
-      const hostUser = username.trim();
-      if (!hostUser) {
-        setError({ code: "request.validation_failed", message: "请输入宿主机用户名" });
-        return;
-      }
       if (!password) {
-        setError({ code: "request.validation_failed", message: "请输入 sudo 密码" });
+        setError({ code: "request.validation_failed", message: "请输入密码" });
         return;
       }
 
@@ -145,7 +132,6 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
           pending.options.operationDigest ??
           (await reauthDigest(pending.options.op, pending.options.target, pending.options.digest));
         const result = await reauth({
-          admin_user: hostUser,
           password,
           op: pending.options.op,
           target: pending.options.target,
@@ -167,7 +153,7 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
         setSubmitting(false);
       }
     },
-    [pending, password, submitting, username],
+    [pending, password, submitting],
   );
 
   const value = useMemo<ReauthContextValue>(
@@ -183,7 +169,6 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
         open={pending !== null}
         onClose={submitting ? () => undefined : close}
         title="重新认证"
-        subtitle="高危操作需要验证宿主机管理员密码"
         footer={
           <>
             <button
@@ -212,59 +197,28 @@ export function ReauthProvider({ defaultHostUser, children }: ReauthProviderProp
                 <Icon name="lock" size={16} />
                 <strong>{pending.options.actionLabel}</strong>
               </div>
-              <p className="muted">此操作会写入审计日志，并且只对本次操作有效。</p>
+              {pending.options.summary ? <p className="reauth-summary">{pending.options.summary}</p> : null}
             </div>
-
-            <dl className="kv kv--compact">
-              <div>
-                <dt>操作类型</dt>
-                <dd className="mono">{pending.options.op}</dd>
-              </div>
-              <div>
-                <dt>目标</dt>
-                <dd className="mono">{pending.options.target}</dd>
-              </div>
-              <div>
-                <dt>操作摘要</dt>
-                <dd>{pending.options.summary}</dd>
-              </div>
-            </dl>
 
             {error ? (
               <div className="alert alert--error" role="alert">
                 <strong>{error.message}</strong>
-                <p className="mono">{error.code}</p>
                 {error.detail ? <p className="muted">{error.detail}</p> : null}
               </div>
             ) : null}
 
             <label className="field">
-              <span>宿主机用户名</span>
-              <input
-                name="admin_user"
-                autoComplete="username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                placeholder="admin"
-              />
-            </label>
-
-            <label className="field">
-              <span>sudo 密码</span>
+              <span>密码</span>
               <input
                 name="password"
                 type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="••••••••"
+                placeholder="输入密码"
+                autoFocus
               />
             </label>
-
-            <p className="muted">
-              密码只转发给 Helper 用 PAM（service <code>ovonas</code>）校验，不保存、不写日志；
-              通过后生成约 120 秒的一次性授权。NOPASSWD 用户同样需要输入密码。
-            </p>
           </form>
         ) : null}
       </Modal>

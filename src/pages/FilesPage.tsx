@@ -511,7 +511,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           <>
             池 {poolNameById(targetPool)} · /{fullPath}
             <br />
-            永久删除不会进入回收站，无法恢复。
+            删除后无法恢复。
           </>
         ),
         digest: { pool: targetPool, path: fullPath },
@@ -566,13 +566,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         op: "file.purge",
         target: "batch:file.purge",
         actionLabel: `永久删除 ${items.length} 项`,
-        summary: (
-          <>
-            将永久删除选中的 {items.length} 个项目。
-            <br />
-            永久删除不会进入回收站，无法恢复。
-          </>
-        ),
+        summary: "删除后无法恢复。",
         digest: plan,
       });
       if (!authorized) return;

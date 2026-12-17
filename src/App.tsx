@@ -181,7 +181,7 @@ export default function App() {
   }
 
   return (
-    <ReauthProvider defaultHostUser={user.username}>
+    <ReauthProvider>
       <UndoProvider>
         <Layout
         page={pageOfRoute(route) ?? "home"}
