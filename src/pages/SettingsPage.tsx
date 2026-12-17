@@ -30,6 +30,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth, ticketRemainingLabel } from "../components/ReauthProvider";
+import { Select } from "../components/Select";
 import { StatusBadge } from "../components/StatusBadge";
 import {
   auditOutcomeLabel,
@@ -355,18 +356,17 @@ export function SettingsPage() {
             <p className="card__hint">登录与所有管理操作都会记录；按时间倒序。</p>
           </div>
           <div className="toolbar">
-            <select
-              className="input input--sm"
-              value={auditLimit}
-              aria-label="审计条数"
-              onChange={(event) => setAuditLimit(Number(event.target.value))}
-            >
-              {LIMITS.map((limit) => (
-                <option value={limit} key={limit}>
-                  最近 {limit} 条
-                </option>
-              ))}
-            </select>
+            <Select
+              className="select--toolbar"
+              compact
+              value={String(auditLimit)}
+              options={LIMITS.map((limit) => ({
+                value: String(limit),
+                label: `最近 ${limit} 条`,
+              }))}
+              onChange={(next) => setAuditLimit(Number(next))}
+              ariaLabel="审计条数"
+            />
             <button
               type="button"
               className="icon-button icon-button--sm"

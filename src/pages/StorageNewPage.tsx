@@ -19,6 +19,7 @@ import type { Task } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import {
   EmptyPanel,
   ErrorPanel,
@@ -564,40 +565,40 @@ function StorageWizard() {
   const renderProfiles = () => (
     <div className="stack">
       <div className="profile-grid">
-        <label className="field">
+        <div className="field">
           <span>Data profile</span>
-          <select
+          <Select
             value={dataProfile}
-            onChange={(event) => {
+            options={BTRFS_PROFILES.map((option) => ({
+              value: option.value,
+              label: `${option.label}（≥${option.minDevices} 盘）`,
+              description: option.note,
+            }))}
+            onChange={(next) => {
               setProfileTouched(true);
-              setDataProfile(event.target.value);
+              setDataProfile(next);
               setSubmitError(null);
             }}
-          >
-            {BTRFS_PROFILES.map((option) => (
-              <option value={option.value} key={option.value}>
-                {option.label}（≥{option.minDevices} 盘）
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
+            ariaLabel="Data profile"
+          />
+        </div>
+        <div className="field">
           <span>Metadata profile</span>
-          <select
+          <Select
             value={metadataProfile}
-            onChange={(event) => {
+            options={BTRFS_PROFILES.map((option) => ({
+              value: option.value,
+              label: `${option.label}（≥${option.minDevices} 盘）`,
+              description: option.note,
+            }))}
+            onChange={(next) => {
               setProfileTouched(true);
-              setMetadataProfile(event.target.value);
+              setMetadataProfile(next);
               setSubmitError(null);
             }}
-          >
-            {BTRFS_PROFILES.map((option) => (
-              <option value={option.value} key={option.value}>
-                {option.label}（≥{option.minDevices} 盘）
-              </option>
-            ))}
-          </select>
-        </label>
+            ariaLabel="Metadata profile"
+          />
+        </div>
       </div>
 
       <dl className="kv kv--compact">

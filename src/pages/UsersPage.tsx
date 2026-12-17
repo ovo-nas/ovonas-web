@@ -12,6 +12,7 @@ import {
 } from "../api/client";
 import { ENDPOINTS, type NasUser, type Role } from "../api/endpoints";
 import { ConfirmDialog, Modal } from "../components/Modal";
+import { Select } from "../components/Select";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
@@ -25,11 +26,11 @@ import { useReauth } from "../components/ReauthProvider";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatRole } from "../lib/format";
 
-const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
-  { value: "administrator", label: "管理员" },
-  { value: "operator", label: "运维" },
-  { value: "user", label: "用户" },
-  { value: "readonly", label: "只读" },
+const ROLE_OPTIONS: Array<{ value: Role; label: string; description: string }> = [
+  { value: "administrator", label: "管理员", description: "完整管理权限：用户、存储、共享与系统设置" },
+  { value: "operator", label: "运维", description: "日常运维：存储与共享管理，用户管理只读" },
+  { value: "user", label: "普通用户（默认）", description: "适合大多数用户：日常文件访问与共享" },
+  { value: "readonly", label: "只读", description: "只能查看系统信息与文件，不能执行写操作" },
 ];
 
 interface UserFormState {
@@ -526,21 +527,17 @@ export function UsersPage() {
             />
           </label>
           <div className="field-row">
-            <label className="field">
+            <div className="field">
               <span>角色</span>
-              <select
+              <Select
                 value={userForm.role}
-                onChange={(event) =>
-                  setUserForm((form) => ({ ...form, role: event.target.value as Role }))
+                options={ROLE_OPTIONS}
+                onChange={(next) =>
+                  setUserForm((form) => ({ ...form, role: next as Role }))
                 }
-              >
-                {ROLE_OPTIONS.map((option) => (
-                  <option value={option.value} key={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ariaLabel="角色"
+              />
+            </div>
             <label className="field">
               <span>宿主 UID</span>
               <input

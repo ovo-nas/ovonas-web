@@ -24,6 +24,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
+import { Select } from "../components/Select";
 import { TaskProgress } from "../components/TaskProgress";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { filesHash, navigate } from "../routes";
@@ -333,23 +334,24 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             </p>
           </div>
           <div className="toolbar">
-            <select
-              className="input input--sm"
-              aria-label="选择存储池"
+            <Select
+              className="select--toolbar"
+              compact
+              ariaLabel="选择存储池"
               value={poolId ?? ""}
               disabled={!poolsAvailable}
-              onChange={(event) => {
-                const next = event.target.value;
+              placeholder="选择存储池"
+              options={[
+                { value: "", label: "选择存储池" },
+                ...(poolsQuery.data ?? []).map((pool) => ({
+                  value: pool.id,
+                  label: `${pool.name}（${pool.filesystem}）`,
+                })),
+              ]}
+              onChange={(next) => {
                 navigate(filesHash(next || null, ""));
               }}
-            >
-              <option value="">选择存储池</option>
-              {(poolsQuery.data ?? []).map((pool) => (
-                <option value={pool.id} key={pool.id}>
-                  {pool.name}（{pool.filesystem}）
-                </option>
-              ))}
-            </select>
+            />
             <button
               type="button"
               className="button button--outline"
@@ -711,16 +713,18 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 <dd>{transferTarget.kind === "directory" ? "目录（递归）" : "文件"}</dd>
               </div>
             </dl>
-            <label className="field">
+            <div className="field">
               <span>操作</span>
-              <select
+              <Select
                 value={transferOperation}
-                onChange={(event) => setTransferOperation(event.target.value as "copy" | "move")}
-              >
-                <option value="copy">复制（保留源）</option>
-                <option value="move">移动（复制完成后源移入回收站）</option>
-              </select>
-            </label>
+                options={[
+                  { value: "copy", label: "复制（保留源）", description: "保留源文件，在目标位置生成副本" },
+                  { value: "move", label: "移动（复制完成后源移入回收站）", description: "复制成功后把源移入回收站" },
+                ]}
+                onChange={(next) => setTransferOperation(next as "copy" | "move")}
+                ariaLabel="后台操作类型"
+              />
+            </div>
             <label className="field">
               <span>目标路径（相对池根）</span>
               <input

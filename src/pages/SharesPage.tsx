@@ -17,6 +17,7 @@ import { Icon } from "../components/Icon";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import {
   EmptyPanel,
   ErrorPanel,
@@ -403,40 +404,39 @@ export function SharesPage() {
           </label>
 
           <div className="field-row">
-            <label className="field">
+            <div className="field">
               <span>协议</span>
-              <select
+              <Select
                 value={form.protocol}
-                onChange={(event) =>
+                options={PROTOCOLS.map((protocol) => ({
+                  value: protocol.value,
+                  label: protocol.label,
+                  description: protocol.hint,
+                }))}
+                onChange={(next) =>
                   setForm((current) => ({
                     ...current,
-                    protocol: event.target.value as ShareProtocol,
+                    protocol: next as ShareProtocol,
                   }))
                 }
-              >
-                {PROTOCOLS.map((protocol) => (
-                  <option key={protocol.value} value={protocol.value}>
-                    {protocol.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
+                ariaLabel="共享协议"
+              />
+            </div>
+            <div className="field">
               <span>存储池</span>
-              <select
+              <Select
                 value={form.poolId}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, poolId: event.target.value }))
+                placeholder="请选择存储池"
+                options={[
+                  { value: "", label: "请选择存储池", disabled: true },
+                  ...pools.map((pool) => ({ value: pool.id, label: pool.name })),
+                ]}
+                onChange={(next) =>
+                  setForm((current) => ({ ...current, poolId: next }))
                 }
-              >
-                <option value="">请选择存储池</option>
-                {pools.map((pool) => (
-                  <option key={pool.id} value={pool.id}>
-                    {pool.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ariaLabel="存储池"
+              />
+            </div>
           </div>
 
           <label className="field">
