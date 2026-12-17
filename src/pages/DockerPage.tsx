@@ -1,17 +1,12 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  ApiError,
   getRuntimeStatus,
-  installRuntime,
   isEndpointMissing,
   listContainers,
 } from "../api/client";
 import { ENDPOINTS } from "../api/endpoints";
-import { ConfirmDialog } from "../components/Modal";
 import { Icon } from "../components/Icon";
-import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import {
   EmptyPanel,
@@ -20,19 +15,12 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { StatusBadge } from "../components/StatusBadge";
-import { useTaskTips } from "../components/TaskTipsProvider";
-import { formatDateTime } from "../lib/format";
 import { containerLabel, containerTone } from "../lib/status";
 import { storeHash } from "../routes";
 
 const POLL_MS = 10_000;
 
 export function DockerPage() {
-  const { trackTask } = useTaskTips();
-  const [notice, setNotice] = useState<ActionNotice | null>(null);
-  const [installOpen, setInstallOpen] = useState(false);
-  const [installing, setInstalling] = useState(false);
-
   const runtimeQuery = useQuery({
     queryKey: ["runtime"],
     queryFn: ({ signal }) => getRuntimeStatus(signal),
@@ -49,51 +37,6 @@ export function DockerPage() {
     enabled: installed && running,
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
-
-  const handleInstall = async () => {
-    if (installing) return;
-    setInstalling(true);
-    setNotice(null);
-    try {
-      const result = await installRuntime({ runtime: "docker" });
-      if (result.task_id) {
-        trackTask(result.task_id);
-      } else {
-        setNotice({
-          tone: "ok",
-          title: "Docker 安装任务已提交",
-          message: "安装任务已提交。",
-        });
-      }
-      setInstallOpen(false);
-      void runtimeQuery.refetch();
-    } catch (error) {
-      if (isEndpointMissing(error)) {
-        setNotice({
-          tone: "pending",
-          title: "后端未实现",
-          message: "运行时安装接口尚未提供；安装必须由 Helper 执行，不能由前端直接调用包管理器。",
-          method: "POST",
-          path: ENDPOINTS.runtimeInstall,
-        });
-        setInstallOpen(false);
-      } else if (error instanceof ApiError) {
-        setNotice({
-          tone: "error",
-          title: "提交安装失败",
-          message: (
-            <>
-              {error.message} <span className="mono">({error.code})</span>
-            </>
-          ),
-        });
-      } else {
-        setNotice({ tone: "error", title: "提交安装失败", message: "发生未知错误" });
-      }
-    } finally {
-      setInstalling(false);
-    }
-  };
 
   const refresh = () => {
     void runtimeQuery.refetch();
@@ -123,24 +66,21 @@ export function DockerPage() {
         actions={
           <button type="button" className="button button--outline" onClick={refresh} disabled={runtimeQuery.isFetching}>
             <Icon name="refresh" size={16} />
-            {runtimeQuery.isFetching ? "检测中…" : "重新检测"}
+            {runtimeQuery.isFetching ? "刷新中…" : "刷新"}
           </button>
         }
       />
-
-      {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
 
       <section className="card">
         <div className="card__head">
           <div>
             <h2 className="card__title">运行时状态</h2>
-            <p className="card__hint">Docker Engine 与 Compose Plugin 分开检测。</p>
           </div>
           {runtime ? <StatusBadge tone={runtimeTone} pulse={running}>{runtimeLabel}</StatusBadge> : null}
         </div>
 
         {runtimeQuery.isPending ? (
-          <TableSkeleton rows={3} columns={4} label="正在检测运行时…" />
+          <TableSkeleton rows={3} columns={4} label="正在读取运行时状态…" />
         ) : isEndpointMissing(runtimeQuery.error) ? (
           <PendingPanel
             method="GET"
@@ -151,8 +91,8 @@ export function DockerPage() {
         ) : runtimeQuery.isError ? (
           <ErrorPanel
             error={runtimeQuery.error}
-            title="无法检测运行时"
-            hint="运行时检测失败不应影响存储与文件功能。"
+            title="无法读取运行时状态"
+            hint="状态读取失败不影响存储与文件功能。"
             onRetry={() => void runtimeQuery.refetch()}
           />
         ) : runtime ? (
@@ -183,22 +123,6 @@ export function DockerPage() {
             </div>
 
             {runtime.message ? <p className="muted">{runtime.message}</p> : null}
-
-            <div className="button-row">
-              {!installed ? (
-                <button type="button" className="button button--solid" onClick={() => setInstallOpen(true)}>
-                  <Icon name="download" size={16} /> 安装 Docker
-                </button>
-              ) : null}
-              <span className="muted">
-                {runtime.checked_at ? `检测于 ${formatDateTime(runtime.checked_at)}` : "状态由 Core 定期探测"}
-              </span>
-            </div>
-
-            <p className="muted">
-              ovoNAS 不把 Core 用户加入 docker 组，也不把 Docker Socket 暴露给普通用户。
-              已有容器、镜像与卷不会被重建或清理。
-            </p>
           </>
         ) : null}
       </section>
@@ -292,23 +216,7 @@ export function DockerPage() {
         </section>
       ) : null}
 
-      <ConfirmDialog
-        open={installOpen}
-        title="安装 Docker"
-        busy={installing}
-        confirmLabel="提交安装任务"
-        onCancel={() => {
-          if (!installing) setInstallOpen(false);
-        }}
-        onConfirm={() => void handleInstall()}
-      >
-        <p>
-          安装通过 Task Manager 异步执行：先检测现有 Docker，已安装则复用，不覆盖配置、不重建或重启已有容器。
-        </p>
-        <p className="muted">
-          Docker Socket 具有近似 root 的权限；安装完成后仍由 Core 控制访问，不向普通用户开放。
-        </p>
-      </ConfirmDialog>
+
     </div>
   );
 }
