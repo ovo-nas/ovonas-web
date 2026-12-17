@@ -1388,10 +1388,21 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                       const fullPath = entryPath(entry);
                       const key = entryKey(entry);
                       const isSelected = selected.has(key);
+                      const isCutting =
+                        clipboard?.mode === "move" &&
+                        clipboard.items.some(
+                          (item) =>
+                            item.poolId === targetPool &&
+                            item.sourcePath === fullPath,
+                        );
                       return (
                         <tr
                           key={`${targetPool}:${entry.kind}:${name}`}
-                          className={isSelected ? "row--selected" : undefined}
+                          className={
+                            [isSelected ? "row--selected" : "", isCutting ? "row--cutting" : ""]
+                              .filter(Boolean)
+                              .join(" ") || undefined
+                          }
                           onClick={(event) => handleRowClick(event, entry, index)}
                           onDoubleClick={(event) => handleRowDoubleClick(event, entry)}
                           onContextMenu={(event) => handleRowContextMenu(event, entry, index)}

@@ -2730,6 +2730,14 @@ input[type="radio"]:disabled {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
+.data tbody tr.row--cutting {
+  opacity: 0.42;
+}
+
+.data tbody tr.row--cutting:hover {
+  opacity: 0.62;
+}
+
 .selection-bar {
   display: flex;
   align-items: center;
