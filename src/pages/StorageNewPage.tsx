@@ -871,7 +871,7 @@ function StorageWizard() {
 
         {warnings.length > 0 ? (
           <div className="alert alert--warn" role="status">
-            <strong>注意（不阻止创建）</strong>
+            <strong>注意</strong>
             <ul className="issue-list">
               {warnings.map((issue, index) => (
                 <li key={`${issue.code ?? "warning"}-${index}`}>
