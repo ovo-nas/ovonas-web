@@ -476,6 +476,7 @@ export function UsersPage() {
         onClose={creatingUser ? () => undefined : () => setUserOpen(false)}
         title="新建用户"
         subtitle="创建后会写入审计日志，并映射到宿主机 UID/GID"
+        size="md"
         footer={
           <>
             <button type="button" className="button button--outline" onClick={() => setUserOpen(false)} disabled={creatingUser}>
@@ -507,43 +508,49 @@ export function UsersPage() {
             </div>
           ) : null}
 
-          <label className="field">
-            <span>用户名</span>
-            <input
-              value={userForm.username}
-              onChange={(event) => setUserForm((form) => ({ ...form, username: event.target.value }))}
-              placeholder="alice"
-              autoComplete="off"
-            />
-          </label>
-          <label className="field">
-            <span>初始密码</span>
-            <input
-              type="password"
-              value={userForm.password}
-              onChange={(event) => setUserForm((form) => ({ ...form, password: event.target.value }))}
-              placeholder="••••••••"
-              autoComplete="new-password"
-            />
-          </label>
           <div className="field-row">
-            <div className="field">
-              <span>角色</span>
-              <Select
-                value={userForm.role}
-                options={ROLE_OPTIONS}
-                onChange={(next) =>
-                  setUserForm((form) => ({ ...form, role: next as Role }))
+            <label className="field">
+              <span>用户名</span>
+              <input
+                value={userForm.username}
+                onChange={(event) =>
+                  setUserForm((form) => ({ ...form, username: event.target.value }))
                 }
-                ariaLabel="角色"
+                placeholder="alice"
+                autoComplete="off"
               />
-            </div>
+            </label>
+            <label className="field">
+              <span>初始密码</span>
+              <input
+                type="password"
+                value={userForm.password}
+                onChange={(event) =>
+                  setUserForm((form) => ({ ...form, password: event.target.value }))
+                }
+                placeholder="••••••••"
+                autoComplete="new-password"
+              />
+            </label>
+          </div>
+          <div className="field">
+            <span>角色</span>
+            <Select
+              value={userForm.role}
+              options={ROLE_OPTIONS}
+              onChange={(next) => setUserForm((form) => ({ ...form, role: next as Role }))}
+              ariaLabel="角色"
+            />
+          </div>
+          <div className="field-row">
             <label className="field">
               <span>宿主 UID</span>
               <input
                 inputMode="numeric"
                 value={userForm.hostUid}
-                onChange={(event) => setUserForm((form) => ({ ...form, hostUid: event.target.value }))}
+                onChange={(event) =>
+                  setUserForm((form) => ({ ...form, hostUid: event.target.value }))
+                }
                 placeholder="1001"
               />
             </label>
@@ -552,13 +559,15 @@ export function UsersPage() {
               <input
                 inputMode="numeric"
                 value={userForm.hostGid}
-                onChange={(event) => setUserForm((form) => ({ ...form, hostGid: event.target.value }))}
+                onChange={(event) =>
+                  setUserForm((form) => ({ ...form, hostGid: event.target.value }))
+                }
                 placeholder="1001"
               />
             </label>
           </div>
-          <p className="muted">
-            请填写宿主机已有用户的 UID 与 GID；身份映射变更绑定本次重新认证票据，文件访问始终以映射后的宿主机身份执行。
+          <p className="modal-hint muted">
+            宿主机 UID/GID 需对应已有用户；身份映射变更会绑定本次重新认证票据。
           </p>
         </form>
       </Modal>

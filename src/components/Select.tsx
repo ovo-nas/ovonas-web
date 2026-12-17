@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { Icon } from "./Icon";
 
@@ -54,17 +55,55 @@ export function Select({
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const listId = useId();
   const selected = options.find((option) => option.value === value);
+
+  const updateMenuPosition = useCallback(() => {
+    const trigger = buttonRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const estimatedHeight = Math.min(300, options.length * 54 + 12);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estimatedHeight + 12 && rect.top > spaceBelow;
+    const width = Math.max(rect.width, 180);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const top = openUp
+      ? Math.max(8, rect.top - Math.min(estimatedHeight, rect.top - 8) - 6)
+      : Math.min(rect.bottom + 6, window.innerHeight - 8);
+    setMenuStyle({
+      position: "fixed",
+      left,
+      top,
+      width,
+      maxHeight: Math.max(120, openUp ? rect.top - 14 : window.innerHeight - rect.bottom - 14),
+    });
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+  }, [open, updateMenuPosition]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
     };
+    const onReflow = () => updateMenuPosition();
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
+    window.addEventListener("resize", onReflow);
+    window.addEventListener("scroll", onReflow, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("resize", onReflow);
+      window.removeEventListener("scroll", onReflow, true);
+    };
+  }, [open, updateMenuPosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,33 +187,43 @@ export function Select({
         <Icon name="chevron-down" size={15} />
       </button>
 
-      {open ? (
-        <div className="select__menu" id={listId} role="listbox" aria-label={ariaLabel}>
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                disabled={option.disabled}
-                className={`select__option${index === active ? " select__option--active" : ""}${isSelected ? " select__option--selected" : ""}`}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => pick(option)}
-              >
-                <span className="select__option-body">
-                  <span className="select__option-label">{option.label}</span>
-                  {option.description ? (
-                    <span className="select__option-desc">{option.description}</span>
-                  ) : null}
-                </span>
-                {isSelected ? <Icon name="check" size={15} /> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {open
+        ? createPortal(
+            <div
+              ref={menuRef}
+              className="select__menu select__menu--portal"
+              id={listId}
+              role="listbox"
+              aria-label={ariaLabel}
+              style={menuStyle}
+            >
+              {options.map((option, index) => {
+                const isSelected = option.value === value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    disabled={option.disabled}
+                    className={`select__option${index === active ? " select__option--active" : ""}${isSelected ? " select__option--selected" : ""}`}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => pick(option)}
+                  >
+                    <span className="select__option-body">
+                      <span className="select__option-label">{option.label}</span>
+                      {option.description ? (
+                        <span className="select__option-desc">{option.description}</span>
+                      ) : null}
+                    </span>
+                    {isSelected ? <Icon name="check" size={15} /> : null}
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
