@@ -162,7 +162,6 @@ export function StoragePage({
   const [wipeConfirm, setWipeConfirm] = useState("");
   const [wipeError, setWipeError] = useState<WipeError | null>(null);
   const [wipeBusy, setWipeBusy] = useState(false);
-  const [showVirtual, setShowVirtual] = useState(false);
   const [unmountBusyId, setUnmountBusyId] = useState<string | null>(null);
   const [destroyTarget, setDestroyTarget] = useState<StoragePool | null>(null);
   const [destroyName, setDestroyName] = useState("");
@@ -185,9 +184,6 @@ export function StoragePage({
   const refreshing = devicesQuery.isFetching || poolsQuery.isFetching;
   const physicalDisks = devices.filter(
     (device) => device.kind !== "partition" && device.kind !== "loop" && device.kind !== "optical",
-  );
-  const virtualDevices = devices.filter(
-    (device) => device.kind === "loop" || device.kind === "optical",
   );
   const availableDisks = physicalDisks.filter(
     (device) => !device.system_disk && !device.locked && !device.mounted && !device.in_use_by,
@@ -644,28 +640,6 @@ export function StoragePage({
               </details>
             ) : null}
 
-            {virtualDevices.length > 0 ? (
-              <div className="device-virtual">
-                <button
-                  type="button"
-                  className="text-link"
-                  onClick={() => setShowVirtual((current) => !current)}
-                >
-                  {showVirtual ? "隐藏" : "显示"} loop / 光驱设备（{virtualDevices.length}）
-                </button>
-                {showVirtual ? (
-                  <div className="device-virtual__list">
-                    {virtualDevices.map((device) => (
-                      <div className="device-virtual__row" key={device.id}>
-                        <span className="mono">{device.name ?? device.id}</span>
-                        <span>{deviceKindLabel(device.kind)}</span>
-                        <span>{formatBytes(device.size_bytes)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         )}
       </section>
