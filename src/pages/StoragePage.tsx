@@ -594,7 +594,9 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
                         <div className="cell-sub">显式导入</div>
                       ) : null}
                     </td>
-                    <td className="mono cell-wrap">{pool.mount_path}</td>
+                    <td>
+                      <span className="mono nowrap">{pool.mount_path}</span>
+                    </td>
                     <td>
                       <span className="num">{pool.members.length}</span>
                       <div className="cell-sub mono cell-wrap">
