@@ -126,7 +126,9 @@ p {
 
 .shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .rail {
@@ -215,6 +217,9 @@ p {
   flex-direction: column;
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .topbar {
@@ -303,6 +308,9 @@ p {
   max-width: 1180px;
   padding: 28px;
   margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* ---------- 内容块 ---------- */
@@ -2780,7 +2788,6 @@ input[type="radio"]:disabled {
 /* 文件管理全宽工作区 */
 .content--wide {
   max-width: none;
-  height: calc(100vh - 64px);
   margin: 0;
   padding: 18px 24px 24px;
   flex: 1;
@@ -2788,6 +2795,10 @@ input[type="radio"]:disabled {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.content--wide > .file-workspace {
+  height: 100%;
 }
 
 .file-workspace {
@@ -2866,6 +2877,7 @@ input[type="radio"]:disabled {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -3435,22 +3447,26 @@ body.marquee-selecting {
 
 /* 日志页占满工作区高度，分页栏贴底 */
 .logs-page {
-  flex: 1;
+  flex: 1 1 0;
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
   overflow: hidden;
 }
 
 .logs-page .logs-card {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .logs-page .logs-table-wrap {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   max-height: none;
+  overflow: auto;
 }
 
 .logs-page .logs-footer {
