@@ -247,6 +247,8 @@ export interface FileTaskRequest {
   operation: "copy" | "move";
   source: string;
   destination: string;
+  /** 目标存储池；缺省与源存储池相同。 */
+  destination_pool_id?: string;
   overwrite?: boolean;
 }
 
@@ -647,6 +649,7 @@ export const ENDPOINTS = {
   fileTasks: (poolId: string) => `/storage/pools/${enc(poolId)}/files/tasks`,
   filePurge: (poolId: string, path: string) =>
     `/storage/pools/${enc(poolId)}/files/purge?path=${encodeURIComponent(path)}`,
+  filePurgeBatch: `/storage/files/purge`,
   trash: (poolId: string) => `/storage/pools/${enc(poolId)}/trash`,
   trashRestore: (poolId: string) => `/storage/pools/${enc(poolId)}/trash/restore`,
 

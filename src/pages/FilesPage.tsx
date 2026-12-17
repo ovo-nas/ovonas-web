@@ -10,6 +10,7 @@ import {
   listFiles,
   listStoragePools,
   purgeFile,
+  purgeFiles,
   taskIdOf,
   uploadFiles,
 } from "../api/client";
@@ -55,6 +56,21 @@ function parentPath(path: string): string {
   const segments = path.split("/").filter(Boolean);
   segments.pop();
   return segments.join("/");
+}
+
+function compareCodePoints(left: string, right: string): number {
+  const a = Array.from(left);
+  const b = Array.from(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const ac = a[index]?.codePointAt(0);
+    const bc = b[index]?.codePointAt(0);
+    if (ac === undefined && bc === undefined) return 0;
+    if (ac === undefined) return -1;
+    if (bc === undefined) return 1;
+    if (ac !== bc) return ac - bc;
+  }
+  return 0;
 }
 
 export function FilesPage({ poolId, path }: FilesPageProps) {
@@ -425,17 +441,63 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   };
 
   const permanentDeleteSelected = async () => {
-    if (selectedEntries.length === 0) return;
-    if (selectedEntries.length > 1) {
-      setNotice({
-        tone: "warn",
-        title: "永久删除一次仅支持一个项目",
-        message: "按住 Ctrl 只选择一个项目后再按 Shift+Delete，或使用普通 Delete 批量移入回收站。",
-      });
+    if (selectedEntries.length === 0 || batchBusy) return;
+    if (selectedEntries.length === 1) {
+      const [only] = selectedEntries;
+      if (only) await permanentDeleteEntry(only);
       return;
     }
-    const [only] = selectedEntries;
-    if (only) await permanentDeleteEntry(only);
+    const targets = [...selectedEntries];
+    const items = targets
+      .map((entry) => ({ poolId: entryPoolId(entry), path: entryPath(entry) }))
+      .filter((item) => Boolean(item.poolId && item.path));
+    if (items.length === 0) return;
+    setBatchBusy(true);
+    setNotice(null);
+    try {
+      const sorted = [...items].sort(
+        (left, right) =>
+          compareCodePoints(left.poolId, right.poolId) ||
+          compareCodePoints(left.path, right.path),
+      );
+      const plan = {
+        items: sorted.map((item) => ({ pool: item.poolId, path: item.path })),
+      };
+      const authorized = await requestReauth({
+        op: "file.purge",
+        target: "batch:file.purge",
+        actionLabel: `永久删除 ${items.length} 项`,
+        summary: (
+          <>
+            将永久删除选中的 {items.length} 个项目（可跨存储池）。
+            <br />
+            永久删除不会进入回收站，无法恢复。
+          </>
+        ),
+        digest: plan,
+      });
+      if (!authorized) return;
+      await purgeFiles(items);
+      setSelected((previous) => {
+        const next = new Set(previous);
+        for (const entry of targets) next.delete(entryKey(entry));
+        return next;
+      });
+      setNotice({
+        tone: "ok",
+        title: "已永久删除",
+        message: `${items.length} 项已直接删除，未进入回收站。`,
+      });
+      void listingQuery.refetch();
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        title: "永久删除失败",
+        message: formatFileError(error),
+      });
+    } finally {
+      setBatchBusy(false);
+    }
   };
 
   const pasteClipboard = async () => {
@@ -448,14 +510,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       });
       return;
     }
-    if (clipboard.items.some((item) => item.poolId !== poolId)) {
-      setNotice({
-        tone: "warn",
-        title: "跨存储池粘贴暂不支持",
-        message: "当前后台复制/剪切仅支持在同一个存储池内进行。",
-      });
-      return;
-    }
     setBatchBusy(true);
     setNotice(null);
     let submitted = 0;
@@ -463,7 +517,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     let firstTask: string | null = null;
     for (const item of clipboard.items) {
       const destination = joinPath(currentPath, item.name);
-      if (destination === item.sourcePath) {
+      if (item.poolId === poolId && destination === item.sourcePath) {
         setNotice({
           tone: "warn",
           title: "已在目标位置",
@@ -472,10 +526,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         continue;
       }
       try {
-        const reference = await createFileTask(poolId, {
+        const reference = await createFileTask(item.poolId, {
           operation: clipboard.mode,
           source: item.sourcePath,
           destination,
+          destination_pool_id: poolId,
           overwrite: false,
         });
         const taskId = taskIdOf(reference);
@@ -499,7 +554,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       setNotice({
         tone: "ok",
         title: "后台任务已提交",
-        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}。`,
+        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}（支持跨存储池）。`,
       });
       void listingQuery.refetch();
     }
@@ -661,7 +716,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       <PageHeader
         eyebrow="文件管理"
         title="文件浏览器"
-        lead="统一展示所有存储池中的文件夹。支持 Ctrl/Shift 多选、Ctrl+A 全选、Ctrl+C/X/V 复制/剪切/粘贴、Delete 移入回收站、Shift+Delete 永久删除；所有文件操作经 Helper 以目标 UID/GID 执行。"
+        lead="统一展示所有存储池中的文件夹。支持 Ctrl/Shift 多选、Ctrl+A 全选、Ctrl+C/X/V 复制/剪切/粘贴（可跨存储池）、Delete 移入回收站、Shift+Delete 永久删除；所有文件操作经 Helper 以目标 UID/GID 执行。"
         actions={
           <button
             type="button"

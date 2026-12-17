@@ -700,6 +700,16 @@ export async function purgeFile(poolId: string, path: string): Promise<void> {
   await request<unknown>(ENDPOINTS.filePurge(poolId, path), { method: "DELETE" });
 }
 
+/** 批量永久删除（可跨存储池），需要一张绑定全部目标的 file.purge 票据头。 */
+export async function purgeFiles(
+  items: { poolId: string; path: string }[],
+): Promise<void> {
+  await request<unknown>(ENDPOINTS.filePurgeBatch, {
+    method: "POST",
+    body: { items: items.map((item) => ({ pool_id: item.poolId, path: item.path })) },
+  });
+}
+
 /** 列出指定存储池中当前用户的回收站条目。 */
 export async function listTrash(
   poolId: string,
