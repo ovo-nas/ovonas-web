@@ -943,7 +943,7 @@ function StorageWizard() {
             <Icon name="refresh" size={16} /> {planQuery.isFetching ? "重新计算中…" : "重新生成计划"}
           </button>
           <span className="muted">
-            {blockers.length > 0 ? "存在阻断项，提交已禁用。" : "提交后跳转到任务进度页。"}
+            {blockers.length > 0 ? "存在阻断项，提交已禁用。" : "提交后开始创建。"}
           </span>
         </div>
       </div>
