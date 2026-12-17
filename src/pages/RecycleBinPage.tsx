@@ -315,7 +315,7 @@ export function RecycleBinPage() {
             title="还没有存储池"
             description="创建存储池后，删除的文件才会进入各自存储池的回收站。"
             action={
-              <a className="button button--outline" href="#/storage">
+              <a className="button button--outline" href="#/settings/storage">
                 前往存储
               </a>
             }

@@ -65,7 +65,7 @@ function userStatusTone(status: string | null | undefined): "ok" | "warn" | "neu
   return status === "active" ? "ok" : "warn";
 }
 
-export function UsersPage() {
+export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { requestReauth } = useReauth();
   const [notice, setNotice] = useState<ActionNotice | null>(null);
 
@@ -285,26 +285,37 @@ export function UsersPage() {
   };
 
 
+  const createActions = (
+    <>
+      <button
+        type="button"
+        className="button button--outline"
+        onClick={openUserModal}
+      >
+        <Icon name="plus" size={16} /> 新建用户
+      </button>
+      <button type="button" className="button button--outline" onClick={openGroupModal}>
+        <Icon name="plus" size={16} /> 新建用户组
+      </button>
+    </>
+  );
+
   return (
     <div className="stack">
-      <PageHeader
-        eyebrow="身份与权限"
-        title="用户与用户组"
-        actions={
-          <>
-            <button
-              type="button"
-              className="button button--outline"
-              onClick={openUserModal}
-            >
-              <Icon name="plus" size={16} /> 新建用户
-            </button>
-            <button type="button" className="button button--outline" onClick={openGroupModal}>
-              <Icon name="plus" size={16} /> 新建用户组
-            </button>
-          </>
-        }
-      />
+      {embedded ? (
+        <div className="file-toolbar">
+          <span className="file-toolbar__count">
+            {usersQuery.data?.length ?? 0} 位用户 · {groupsQuery.data?.length ?? 0} 个用户组
+          </span>
+          <div className="toolbar">{createActions}</div>
+        </div>
+      ) : (
+        <PageHeader
+          eyebrow="身份与权限"
+          title="用户与用户组"
+          actions={createActions}
+        />
+      )}
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
 

@@ -26,15 +26,13 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "shares", label: "文件共享", icon: "layers", hash: "#/shares" },
   { key: "docker", label: "Docker 管理", icon: "docker", hash: "#/docker" },
   { key: "store", label: "应用商店", icon: "store", hash: "#/store" },
-  { key: "storage", label: "存储", icon: "storage", hash: "#/storage" },
-  { key: "users", label: "用户", icon: "users", hash: "#/users" },
 ];
 
 export const SETTINGS_ITEM: NavItem = {
   key: "settings",
   label: "设置",
   icon: "settings",
-  hash: "#/settings",
+  hash: "#/settings/about",
 };
 
 export const PAGE_TITLES: Record<PageKey, string> = {
@@ -49,18 +47,22 @@ export const PAGE_TITLES: Record<PageKey, string> = {
   settings: "设置",
 };
 
+export type SettingsSection = "about" | "logs" | "users" | "storage";
+
 /* ------------------------------------------------------------------ *
  * 路由
  *
  * hash 形如：
- *   #/storage
- *   #/storage/new
- *   #/storage/<pool-id>
- *   #/storage?task=<task-id>           刷新后继续查看任务
- *   #/storage/new?task=<task-id>       创建任务的进度页
+ *   #/settings/about
+ *   #/settings/logs
+ *   #/settings/users
+ *   #/settings/storage
+ *   #/settings/storage/<pool-id>?task=<task-id>
+ *   #/settings/storage/new?task=<task-id>
  *   #/files?pool=<pool-id>&path=<相对路径>
  *   #/store/<app-id>
  * 查询参数放在 hash 内，刷新与服务端 SPA 回退都不会丢状态。
+ * 旧地址 #/storage、#/users 继续解析到设置对应子页。
  * ------------------------------------------------------------------ */
 
 export type AppRoute =
@@ -71,11 +73,31 @@ export type AppRoute =
   | { name: "shares" }
   | { name: "docker" }
   | { name: "store"; appId: string | null }
-  | { name: "storage"; poolId: string | null; taskId: string | null }
-  | { name: "storage-new"; taskId: string | null }
-  | { name: "users" }
-  | { name: "settings" }
+  | {
+      name: "settings";
+      section: SettingsSection;
+      poolId: string | null;
+      taskId: string | null;
+      storageNew: boolean;
+    }
   | { name: "not-found"; path: string };
+
+function settingsRoute(
+  section: SettingsSection,
+  options: {
+    poolId?: string | null;
+    taskId?: string | null;
+    storageNew?: boolean;
+  } = {},
+): AppRoute {
+  return {
+    name: "settings",
+    section,
+    poolId: options.poolId ?? null,
+    taskId: options.taskId ?? null,
+    storageNew: options.storageNew ?? false,
+  };
+}
 
 /** 解析当前 `window.location.hash`（不带 `#` 也可以）。 */
 export function parseRoute(hash: string): AppRoute {
@@ -119,13 +141,30 @@ export function parseRoute(hash: string): AppRoute {
       return { name: "store", appId: segments[1] ?? null };
     case "storage": {
       const taskId = query.get("task") || null;
-      if (segments[1] === "new") return { name: "storage-new", taskId };
-      return { name: "storage", poolId: segments[1] ?? null, taskId };
+      if (segments[1] === "new") {
+        return settingsRoute("storage", { taskId, storageNew: true });
+      }
+      return settingsRoute("storage", { poolId: segments[1] ?? null, taskId });
     }
     case "users":
-      return { name: "users" };
-    case "settings":
-      return { name: "settings" };
+      return settingsRoute("users");
+    case "settings": {
+      const sub = segments[1] ?? "about";
+      if (sub === "about") return settingsRoute("about");
+      if (sub === "logs") return settingsRoute("logs");
+      if (sub === "users") return settingsRoute("users");
+      if (sub === "storage") {
+        const taskId = query.get("task") || null;
+        if (segments[2] === "new") {
+          return settingsRoute("storage", { taskId, storageNew: true });
+        }
+        return settingsRoute("storage", {
+          poolId: segments[2] ?? null,
+          taskId,
+        });
+      }
+      return { name: "not-found", path: pathname };
+    }
     default:
       return { name: "not-found", path: pathname };
   }
@@ -137,7 +176,6 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
     case "home":
       return "home";
     case "files":
-      return "files";
     case "recycle":
       return "files";
     case "shares":
@@ -146,12 +184,6 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
       return "docker";
     case "store":
       return "store";
-    case "storage":
-      return "storage";
-    case "storage-new":
-      return "storage";
-    case "users":
-      return "users";
     case "settings":
       return "settings";
     default:
@@ -159,17 +191,15 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
   }
 }
 
-/** 顶栏标题；详情页给出更具体的一层。 */
+/** 顶栏标题；商店详情给出更具体的一层。 */
 export function titleOfRoute(route: AppRoute): string {
   switch (route.name) {
     case "recycle":
       return "回收站";
-    case "storage":
-      return route.poolId ? "存储池详情" : PAGE_TITLES.storage;
-    case "storage-new":
-      return "创建存储池";
     case "store":
       return route.appId ? "应用详情" : PAGE_TITLES.store;
+    case "settings":
+      return "设置";
     default: {
       const page = pageOfRoute(route);
       return page ? PAGE_TITLES[page] : "ovoNAS";
@@ -187,14 +217,23 @@ export function filesHash(poolId?: string | null, path = ""): string {
   return `#/files${query ? `?${query}` : ""}`;
 }
 
+/** 设置子页 URL。 */
+export function settingsHash(section: SettingsSection): string {
+  return `#/settings/${section}`;
+}
+
 export function storageHash(poolId?: string | null, taskId?: string | null): string {
-  const base = poolId ? `#/storage/${encodeURIComponent(poolId)}` : "#/storage";
+  const base = poolId
+    ? `#/settings/storage/${encodeURIComponent(poolId)}`
+    : "#/settings/storage";
   return taskId ? `${base}?task=${encodeURIComponent(taskId)}` : base;
 }
 
-/** 创建向导；带 `taskId` 时直接展示该创建任务的进度（刷新可恢复）。 */
+/** 创建向导。 */
 export function storageNewHash(taskId?: string | null): string {
-  return taskId ? `#/storage/new?task=${encodeURIComponent(taskId)}` : "#/storage/new";
+  return taskId
+    ? `#/settings/storage/new?task=${encodeURIComponent(taskId)}`
+    : "#/settings/storage/new";
 }
 
 export function storeHash(appId?: string | null): string {

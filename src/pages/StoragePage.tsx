@@ -148,7 +148,13 @@ function CapacityCell({ pool }: { pool: StoragePool }) {
   );
 }
 
-export function StoragePage({ taskId = null }: { taskId?: string | null }) {
+export function StoragePage({
+  taskId = null,
+  embedded = false,
+}: {
+  taskId?: string | null;
+  embedded?: boolean;
+}) {
   const { requestReauth } = useReauth();
   const { trackTask } = useTaskTips();
   const [notice, setNotice] = useState<ActionNotice | null>(null);
@@ -422,23 +428,39 @@ export function StoragePage({ taskId = null }: { taskId?: string | null }) {
     }
   };
 
+  const headerActions = (
+    <>
+      <a className="button button--solid" href={storageNewHash()}>
+        <Icon name="plus" size={16} /> 创建存储池
+      </a>
+      <button
+        type="button"
+        className="button button--outline"
+        onClick={refresh}
+        disabled={refreshing}
+      >
+        <Icon name="refresh" size={16} />
+        {refreshing ? "刷新中…" : "刷新"}
+      </button>
+    </>
+  );
+
   return (
     <div className="stack">
-      <PageHeader
-        eyebrow="存储"
-        title="设备与存储池"
-        actions={
-          <>
-            <a className="button button--solid" href={storageNewHash()}>
-              <Icon name="plus" size={16} /> 创建存储池
-            </a>
-            <button type="button" className="button button--outline" onClick={refresh} disabled={refreshing}>
-              <Icon name="refresh" size={16} />
-              {refreshing ? "刷新中…" : "刷新"}
-            </button>
-          </>
-        }
-      />
+      {embedded ? (
+        <div className="file-toolbar">
+          <span className="file-toolbar__count">
+            {availableDisks.length} 块可用磁盘 · {pools.length} 个存储池
+          </span>
+          <div className="toolbar">{headerActions}</div>
+        </div>
+      ) : (
+        <PageHeader
+          eyebrow="存储"
+          title="设备与存储池"
+          actions={headerActions}
+        />
+      )}
 
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
 

@@ -144,7 +144,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   if (loading) {
     return (
       <div className="stack">
-        <PageHeader back={{ href: "#/storage", label: "返回存储" }} title="存储池详情" />
+        <PageHeader back={{ href: storageHash(), label: "返回存储" }} title="存储池详情" />
         <TableSkeleton rows={4} columns={4} label="正在读取存储池详情…" />
       </div>
     );
@@ -156,7 +156,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
     if (isEndpointMissing(poolsQuery.error) || (detailMissing && !listConfirmed)) {
       return (
         <div className="stack">
-          <PageHeader back={{ href: "#/storage", label: "返回存储" }} title="存储池详情" />
+          <PageHeader back={{ href: storageHash(), label: "返回存储" }} title="存储池详情" />
           <PendingPanel
             method="GET"
             path={ENDPOINTS.storagePool(poolId)}
@@ -169,7 +169,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
 
     return (
       <div className="stack">
-        <PageHeader back={{ href: "#/storage", label: "返回存储" }} title="存储池详情" />
+        <PageHeader back={{ href: storageHash(), label: "返回存储" }} title="存储池详情" />
         <ErrorPanel
           error={detailQuery.error ?? new Error("池列表中找不到这个存储池")}
           title="无法打开存储池"
@@ -326,7 +326,7 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   return (
     <div className="stack">
       <PageHeader
-        back={{ href: "#/storage", label: "返回存储" }}
+        back={{ href: storageHash(), label: "返回存储" }}
         eyebrow="存储池"
         title={pool.name}
         lead={

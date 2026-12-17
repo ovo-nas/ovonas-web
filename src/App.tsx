@@ -21,11 +21,7 @@ import { NotFound } from "./pages/NotFound";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SharesPage } from "./pages/SharesPage";
 import { SetupPage } from "./pages/SetupPage";
-import { StorageDetailPage } from "./pages/StorageDetailPage";
-import { StorageNewPage } from "./pages/StorageNewPage";
-import { StoragePage } from "./pages/StoragePage";
 import { StorePage } from "./pages/StorePage";
-import { UsersPage } from "./pages/UsersPage";
 import {
   pageOfRoute,
   parseRoute,
@@ -42,14 +38,6 @@ function renderPage(route: AppRoute, user: SessionUser) {
   switch (route.name) {
     case "home":
       return <Dashboard user={user} />;
-    case "storage":
-      return route.poolId ? (
-        <StorageDetailPage poolId={route.poolId} taskId={route.taskId} />
-      ) : (
-        <StoragePage taskId={route.taskId} />
-      );
-    case "storage-new":
-      return <StorageNewPage taskId={route.taskId} />;
     case "files":
       return <FilesPage poolId={route.poolId} path={route.path} />;
     case "recycle":
@@ -60,10 +48,15 @@ function renderPage(route: AppRoute, user: SessionUser) {
       return <DockerPage />;
     case "store":
       return <StorePage appId={route.appId} />;
-    case "users":
-      return <UsersPage />;
     case "settings":
-      return <SettingsPage />;
+      return (
+        <SettingsPage
+          section={route.section}
+          poolId={route.poolId}
+          taskId={route.taskId}
+          storageNew={route.storageNew}
+        />
+      );
     default:
       return null;
   }
@@ -191,7 +184,7 @@ export default function App() {
         user={user}
         onLogout={() => void handleLogout()}
         loggingOut={loggingOut}
-        wide={route.name === "files" || route.name === "recycle"}
+        wide={route.name === "files" || route.name === "recycle" || route.name === "settings"}
       >
             {renderPage(route, user)}
           </Layout>

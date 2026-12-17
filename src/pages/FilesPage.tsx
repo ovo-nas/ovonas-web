@@ -1508,7 +1508,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             title="还没有可浏览的存储池"
             description="先创建或显式导入一个 ext4 / Btrfs 存储池，文件浏览器才有可用的挂载点。"
             action={
-              <a className="button button--outline" href="#/storage">
+              <a className="button button--outline" href="#/settings/storage">
                 前往存储
               </a>
             }
