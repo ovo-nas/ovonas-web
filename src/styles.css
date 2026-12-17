@@ -2713,3 +2713,58 @@ input[type="radio"]:disabled {
   align-items: flex-start;
   gap: 5px;
 }
+
+/* 文件管理：多选与回收站 */
+.data th.select-col,
+.data td.select-col {
+  width: 34px;
+  padding-right: 4px;
+  text-align: center;
+}
+
+.data tbody tr {
+  cursor: default;
+}
+
+.data tbody tr.row--selected {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--rail);
+}
+
+.selection-bar__count {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.selection-bar kbd {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.button--danger {
+  border-color: color-mix(in srgb, #d64545 55%, var(--line));
+  color: #d64545;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, #d64545 10%, transparent);
+  border-color: #d64545;
+}

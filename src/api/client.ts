@@ -27,6 +27,7 @@ import {
   type FileEntry,
   type FileListing,
   type FileTaskRequest,
+  type TrashItem,
   type FileListResponse,
   type ListResponse,
   type NasGroup,
@@ -692,6 +693,44 @@ export function createFileTask(
     method: "POST",
     body: payload,
   });
+}
+
+/** 永久删除文件/目录（Shift+Delete），需要 file.purge 票据头。 */
+export async function purgeFile(poolId: string, path: string): Promise<void> {
+  await request<unknown>(ENDPOINTS.filePurge(poolId, path), { method: "DELETE" });
+}
+
+/** 列出指定存储池中当前用户的回收站条目。 */
+export async function listTrash(
+  poolId: string,
+  signal?: AbortSignal,
+): Promise<TrashItem[]> {
+  const result = await request<unknown>(ENDPOINTS.trash(poolId), { signal });
+  return itemsFrom<TrashItem>(result, ["items"]);
+}
+
+/** 从回收站恢复到原路径。 */
+export function restoreTrash(poolId: string, trashedName: string): Promise<FileEntry> {
+  return request<FileEntry>(ENDPOINTS.trashRestore(poolId), {
+    method: "POST",
+    body: { trashed_name: trashedName },
+  });
+}
+
+/** 永久删除回收站中的单条项目（需要 file.purge 票据头）。 */
+export async function purgeTrash(poolId: string, trashedName: string): Promise<void> {
+  await request<unknown>(
+    `${ENDPOINTS.trash(poolId)}?name=${encodeURIComponent(trashedName)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** 清空当前用户在指定存储池的回收站（需要 file.purge 票据头）。 */
+export async function emptyTrash(poolId: string): Promise<number> {
+  const result = await request<{ count?: number }>(ENDPOINTS.trash(poolId), {
+    method: "DELETE",
+  });
+  return typeof result?.count === "number" ? result.count : 0;
 }
 
 /* ------------------------------------------------------------------ *

@@ -13,6 +13,7 @@ import { ReauthProvider } from "./components/ReauthProvider";
 import { Dashboard } from "./pages/Dashboard";
 import { DockerPage } from "./pages/DockerPage";
 import { FilesPage } from "./pages/FilesPage";
+import { RecycleBinPage } from "./pages/RecycleBinPage";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -49,6 +50,8 @@ function renderPage(route: AppRoute, user: SessionUser) {
       return <StorageNewPage taskId={route.taskId} />;
     case "files":
       return <FilesPage poolId={route.poolId} path={route.path} />;
+    case "recycle":
+      return <RecycleBinPage />;
     case "shares":
       return <SharesPage />;
     case "docker":

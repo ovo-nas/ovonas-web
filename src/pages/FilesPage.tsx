@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -9,11 +9,12 @@ import {
   isEndpointMissing,
   listFiles,
   listStoragePools,
+  purgeFile,
   taskIdOf,
   uploadFiles,
 } from "../api/client";
 import { ENDPOINTS, type FileEntry } from "../api/endpoints";
-import { ConfirmDialog, Modal } from "../components/Modal";
+import { Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
@@ -71,8 +72,13 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const [folderPoolId, setFolderPoolId] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
 
-  const [deleting, setDeleting] = useState<FileEntryWithPool | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const lastClickedIndex = useRef<number | null>(null);
+  const [clipboard, setClipboard] = useState<{
+    mode: "copy" | "move";
+    items: { poolId: string; sourcePath: string; name: string }[];
+  } | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const [transferTarget, setTransferTarget] = useState<FileEntryWithPool | null>(null);
   const [transferPoolId, setTransferPoolId] = useState("");
@@ -160,6 +166,61 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
 
   const entryPath = (entry: FileEntryWithPool): string =>
     joinPath(poolId ? currentPath : "", entry.name);
+
+  const entryKey = (entry: FileEntryWithPool): string =>
+    `${entryPoolId(entry)}:${entryPath(entry)}`;
+
+  const selectedEntries = entries.filter((entry) => selected.has(entryKey(entry)));
+  const allSelected =
+    entries.length > 0 && entries.every((entry) => selected.has(entryKey(entry)));
+
+  useEffect(() => {
+    setSelected(new Set());
+    lastClickedIndex.current = null;
+    setNotice(null);
+  }, [poolId, currentPath]);
+
+  const toggleSelect = (entry: FileEntryWithPool) => {
+    const key = entryKey(entry);
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(entries.map(entryKey)));
+    }
+  };
+
+  const handleRowClick = (
+    event: ReactMouseEvent<HTMLTableRowElement>,
+    entry: FileEntryWithPool,
+    index: number,
+  ) => {
+    const target = event.target as HTMLElement;
+    const interactive = Boolean(target.closest("a, button, input, label"));
+    const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (interactive && !modified) return;
+    if (interactive) event.preventDefault();
+
+    const key = entryKey(entry);
+    if (event.shiftKey && lastClickedIndex.current !== null) {
+      const start = Math.min(lastClickedIndex.current, index);
+      const end = Math.max(lastClickedIndex.current, index);
+      setSelected(new Set(entries.slice(start, end + 1).map(entryKey)));
+    } else if (event.ctrlKey || event.metaKey) {
+      toggleSelect(entry);
+    } else {
+      setSelected(new Set([key]));
+    }
+    lastClickedIndex.current = index;
+  };
 
   const handleUpload = async (files: File[], targetPoolId?: string) => {
     const targetPool = targetPoolId ?? poolId ?? "";
@@ -257,62 +318,254 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleting || deleteBusy) return;
-    const targetPool = entryPoolId(deleting);
-    if (!targetPool) return;
-    const fullPath = entryPath(deleting);
-    setDeleteBusy(true);
+  const formatFileError = (error: unknown): string => {
+    if (error instanceof ApiError) return `${error.message}（${error.code}）`;
+    return "请求失败，请稍后重试。";
+  };
+
+  const copySelected = (mode: "copy" | "move") => {
+    if (selectedEntries.length === 0) return;
+    const items = selectedEntries.map((entry) => ({
+      poolId: entryPoolId(entry),
+      sourcePath: entryPath(entry),
+      name: entry.name,
+    }));
+    setClipboard({ mode, items });
+    setNotice({
+      tone: "info",
+      title: mode === "move" ? "已剪切" : "已复制",
+      message: `${items.length} 项已放入剪贴板，进入目标文件夹后按 Ctrl+V 粘贴。`,
+    });
+  };
+
+  const deleteEntries = async (targets: FileEntryWithPool[]) => {
+    if (targets.length === 0 || batchBusy) return;
+    const active = targets.filter((entry) => Boolean(entryPoolId(entry)));
+    if (active.length === 0) return;
+    setBatchBusy(true);
+    setNotice(null);
+    let deleted = 0;
+    let firstError: unknown = null;
+    for (const entry of active) {
+      const targetPool = entryPoolId(entry);
+      const fullPath = entryPath(entry);
+      try {
+        await deleteFile(targetPool, fullPath);
+        deleted += 1;
+      } catch (error) {
+        if (firstError === null) firstError = error;
+      }
+    }
+    setSelected((previous) => {
+      const next = new Set(previous);
+      for (const entry of active) next.delete(entryKey(entry));
+      return next;
+    });
+    void listingQuery.refetch();
+    if (firstError !== null && deleted === 0) {
+      setNotice({ tone: "error", title: "删除失败", message: formatFileError(firstError) });
+    } else if (firstError !== null) {
+      setNotice({
+        tone: "warn",
+        title: `已删除 ${deleted} 项，部分失败`,
+        message: formatFileError(firstError),
+      });
+    } else {
+      setNotice({
+        tone: "ok",
+        title: "已移入回收站",
+        message: `${deleted} 项已删除，可在「回收站」中恢复或永久删除。`,
+      });
+    }
+    setBatchBusy(false);
+  };
+
+  const permanentDeleteEntry = async (entry: FileEntryWithPool) => {
+    const targetPool = entryPoolId(entry);
+    if (!targetPool || batchBusy) return;
+    const fullPath = entryPath(entry);
+    setBatchBusy(true);
     setNotice(null);
     try {
       const authorized = await requestReauth({
-        op: "file.delete",
+        op: "file.purge",
         target: `${targetPool}:${fullPath}`,
-        actionLabel: `删除「${deleting.name}」`,
+        actionLabel: `永久删除「${entry.name}」`,
         summary: (
           <>
             池 {poolNameById(targetPool)} · /{fullPath}
+            <br />
+            永久删除不会进入回收站，无法恢复。
           </>
         ),
         digest: { pool: targetPool, path: fullPath },
       });
       if (!authorized) return;
-
-      await deleteFile(targetPool, fullPath);
+      await purgeFile(targetPool, fullPath);
+      setSelected((previous) => {
+        const next = new Set(previous);
+        next.delete(entryKey(entry));
+        return next;
+      });
       setNotice({
         tone: "ok",
-        title: "删除请求已提交",
-        message: `/${fullPath} 已移入池 ${poolNameById(targetPool)} 的回收站。`,
+        title: "已永久删除",
+        message: `/${fullPath} 已直接删除，未进入回收站。`,
       });
-      setDeleting(null);
       void listingQuery.refetch();
     } catch (error) {
-      if (isEndpointMissing(error)) {
-        setNotice({
-          tone: "pending",
-          title: "后端未实现",
-          message: "删除接口尚未提供；重新认证产生的 ticket 会按 TTL 自动失效。",
-          method: "DELETE",
-          path: ENDPOINTS.fileDelete(targetPool, fullPath),
-        });
-        setDeleting(null);
-      } else if (error instanceof ApiError) {
-        setNotice({
-          tone: "error",
-          title: "删除失败",
-          message: (
-            <>
-              {error.message} <span className="mono">({error.code})</span>
-            </>
-          ),
-        });
-      } else {
-        setNotice({ tone: "error", title: "删除失败", message: "发生未知错误" });
-      }
+      setNotice({
+        tone: "error",
+        title: "永久删除失败",
+        message: formatFileError(error),
+      });
     } finally {
-      setDeleteBusy(false);
+      setBatchBusy(false);
     }
   };
+
+  const permanentDeleteSelected = async () => {
+    if (selectedEntries.length === 0) return;
+    if (selectedEntries.length > 1) {
+      setNotice({
+        tone: "warn",
+        title: "永久删除一次仅支持一个项目",
+        message: "按住 Ctrl 只选择一个项目后再按 Shift+Delete，或使用普通 Delete 批量移入回收站。",
+      });
+      return;
+    }
+    const [only] = selectedEntries;
+    if (only) await permanentDeleteEntry(only);
+  };
+
+  const pasteClipboard = async () => {
+    if (!clipboard || batchBusy) return;
+    if (!poolId) {
+      setNotice({
+        tone: "info",
+        title: "请先进入存储池文件夹",
+        message: "进入目标文件夹后再按 Ctrl+V 粘贴。",
+      });
+      return;
+    }
+    if (clipboard.items.some((item) => item.poolId !== poolId)) {
+      setNotice({
+        tone: "warn",
+        title: "跨存储池粘贴暂不支持",
+        message: "当前后台复制/剪切仅支持在同一个存储池内进行。",
+      });
+      return;
+    }
+    setBatchBusy(true);
+    setNotice(null);
+    let submitted = 0;
+    let firstError: unknown = null;
+    let firstTask: string | null = null;
+    for (const item of clipboard.items) {
+      const destination = joinPath(currentPath, item.name);
+      if (destination === item.sourcePath) {
+        setNotice({
+          tone: "warn",
+          title: "已在目标位置",
+          message: `/${destination} 与源路径相同，已跳过。`,
+        });
+        continue;
+      }
+      try {
+        const reference = await createFileTask(poolId, {
+          operation: clipboard.mode,
+          source: item.sourcePath,
+          destination,
+          overwrite: false,
+        });
+        const taskId = taskIdOf(reference);
+        if (!firstTask && taskId) firstTask = taskId;
+        submitted += 1;
+      } catch (error) {
+        if (firstError === null) firstError = error;
+      }
+    }
+    if (firstTask) setTransferTaskId(firstTask);
+    if (firstError !== null && submitted === 0) {
+      setNotice({ tone: "error", title: "粘贴失败", message: formatFileError(firstError) });
+    } else if (firstError !== null) {
+      setNotice({
+        tone: "warn",
+        title: `已提交 ${submitted} 个任务，部分失败`,
+        message: formatFileError(firstError),
+      });
+    } else if (submitted > 0) {
+      if (clipboard.mode === "move") setClipboard(null);
+      setNotice({
+        tone: "ok",
+        title: "后台任务已提交",
+        message: `${submitted} 项已${clipboard.mode === "move" ? "剪切" : "复制"}到 /${currentPath || "根目录"}。`,
+      });
+      void listingQuery.refetch();
+    }
+    setBatchBusy(false);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isCheckboxOrButton =
+        target instanceof HTMLInputElement &&
+        ["checkbox", "radio", "button", "submit", "file"].includes(target.type);
+      if (
+        target &&
+        !isCheckboxOrButton &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector(".modal-overlay")) return;
+      const modifier = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+
+      if (modifier && key === "a") {
+        event.preventDefault();
+        setSelected(new Set(entries.map(entryKey)));
+        return;
+      }
+      if (modifier && key === "c") {
+        if (selectedEntries.length === 0) return;
+        event.preventDefault();
+        copySelected("copy");
+        return;
+      }
+      if (modifier && key === "x") {
+        if (selectedEntries.length === 0) return;
+        event.preventDefault();
+        copySelected("move");
+        return;
+      }
+      if (modifier && key === "v") {
+        if (!clipboard) return;
+        event.preventDefault();
+        void pasteClipboard();
+        return;
+      }
+      if (event.key === "Delete") {
+        if (selectedEntries.length === 0) return;
+        event.preventDefault();
+        if (event.shiftKey) {
+          void permanentDeleteSelected();
+        } else {
+          void deleteEntries(selectedEntries);
+        }
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelected(new Set());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const openTransfer = (entry: FileEntryWithPool, operation: "copy" | "move") => {
     const targetPool = entryPoolId(entry);
@@ -408,7 +661,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       <PageHeader
         eyebrow="文件管理"
         title="文件浏览器"
-        lead="统一展示所有存储池中的文件夹；进入文件夹后按池内路径访问。所有文件操作经 Helper 以目标 UID/GID 执行，删除进入回收站。"
+        lead="统一展示所有存储池中的文件夹。支持 Ctrl/Shift 多选、Ctrl+A 全选、Ctrl+C/X/V 复制/剪切/粘贴、Delete 移入回收站、Shift+Delete 永久删除；所有文件操作经 Helper 以目标 UID/GID 执行。"
         actions={
           <button
             type="button"
@@ -449,6 +702,21 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             >
               <Icon name="plus" size={16} /> 新建文件夹
             </button>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => void pasteClipboard()}
+              disabled={!poolId || !clipboard || batchBusy}
+              title={
+                !poolId
+                  ? "进入存储池文件夹后再粘贴"
+                  : !clipboard
+                    ? "先选择项目并按 Ctrl+C / Ctrl+X"
+                    : "粘贴剪贴板内容（Ctrl+V）"
+              }
+            >
+              {clipboard?.mode === "move" ? "粘贴（移动）" : "粘贴"}
+            </button>
             <input
               ref={uploadInput}
               type="file"
@@ -466,6 +734,56 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         </div>
 
         {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
+
+        {selectedEntries.length > 0 ? (
+          <div className="selection-bar">
+            <span className="selection-bar__count">
+              已选择 <strong>{selectedEntries.length}</strong> 项
+              {batchBusy ? " · 处理中…" : ""}
+            </span>
+            <div className="toolbar">
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => copySelected("copy")}
+                disabled={batchBusy}
+              >
+                复制 <kbd>Ctrl+C</kbd>
+              </button>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => copySelected("move")}
+                disabled={batchBusy}
+              >
+                剪切 <kbd>Ctrl+X</kbd>
+              </button>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => void deleteEntries(selectedEntries)}
+                disabled={batchBusy}
+              >
+                删除 <kbd>Delete</kbd>
+              </button>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => void permanentDeleteSelected()}
+                disabled={batchBusy}
+              >
+                永久删除 <kbd>Shift+Delete</kbd>
+              </button>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => setSelected(new Set())}
+              >
+                取消选择
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {transferTaskId ? (
           <div className="stack" style={{ marginBottom: 16 }}>
@@ -604,6 +922,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 <table className="data">
                   <thead>
                     <tr>
+                      <th className="select-col">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={toggleSelectAll}
+                          aria-label="全选当前目录"
+                          title="全选（Ctrl+A）"
+                        />
+                      </th>
                       <th>名称</th>
                       <th className="num">大小</th>
                       <th>修改时间</th>
@@ -614,7 +941,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                   <tbody>
                     {poolId && currentPath ? (
                       <tr>
-                        <td colSpan={5}>
+                        <td colSpan={6}>
                           <a
                             className="row-parent"
                             href={filesHash(poolId, parentPath(currentPath))}
@@ -624,13 +951,31 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                         </td>
                       </tr>
                     ) : null}
-                    {entries.map((entry) => {
+                    {entries.map((entry, index) => {
                       const name = entry.name;
                       const isDir = entry.kind === "directory";
                       const targetPool = entryPoolId(entry);
                       const fullPath = entryPath(entry);
+                      const key = entryKey(entry);
+                      const isSelected = selected.has(key);
                       return (
-                        <tr key={`${targetPool}:${entry.kind}:${name}`}>
+                        <tr
+                          key={`${targetPool}:${entry.kind}:${name}`}
+                          className={isSelected ? "row--selected" : undefined}
+                          onClick={(event) => handleRowClick(event, entry, index)}
+                        >
+                          <td className="select-col">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              aria-label={`选择 ${name}`}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={() => {
+                                toggleSelect(entry);
+                                lastClickedIndex.current = index;
+                              }}
+                            />
+                          </td>
                           <td>
                             <div className="file-cell">
                               <span
@@ -712,11 +1057,12 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                             <button
                               type="button"
                               className="icon-button icon-button--sm"
-                              title="删除（需要重新认证）"
+                              title="删除（移入回收站）"
                               aria-label={`删除 ${name}`}
-                              onClick={() => {
-                                setNotice(null);
-                                setDeleting(entry);
+                              disabled={batchBusy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void deleteEntries([entry]);
                               }}
                             >
                               <Icon name="trash" size={15} />
@@ -848,31 +1194,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           <p className="muted">名称不能包含 /，也不能是 . 或 ..；不会自动创建上级目录。</p>
         </form>
       </Modal>
-
-      <ConfirmDialog
-        open={deleting !== null}
-        title="删除文件"
-        danger
-        busy={deleteBusy}
-        confirmLabel="重新认证并删除"
-        onCancel={() => {
-          if (!deleteBusy) setDeleting(null);
-        }}
-        onConfirm={() => void handleDelete()}
-      >
-        {deleting ? (
-          <>
-            <p>
-              将删除 <code>/{entryPath(deleting)}</code>
-              {poolId ? "" : `（存储池 ${poolNameById(entryPoolId(deleting))}）`}
-              {deleting.kind === "directory" ? "（目录会递归进入回收站）" : ""}。
-            </p>
-            <p className="muted">
-              删除先移入该池的 <code>.ovonas-trash</code> 回收站。
-            </p>
-          </>
-        ) : null}
-      </ConfirmDialog>
 
       <Modal
         open={transferTarget !== null}

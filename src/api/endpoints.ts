@@ -233,6 +233,16 @@ export interface PartitionDeviceRequest {
 export type FileKind = "file" | "directory" | "symlink" | "other";
 
 /** `POST /storage/pools/{id}/files/tasks`：后台复制/移动。 */
+export interface TrashItem {
+  trashed_name: string;
+  original_path: string;
+  trashed_to: string;
+  deleted_at?: string | null;
+  size_bytes: number;
+  kind: FileKind;
+  mode: number;
+}
+
 export interface FileTaskRequest {
   operation: "copy" | "move";
   source: string;
@@ -635,6 +645,10 @@ export const ENDPOINTS = {
   fileContent: (poolId: string, path: string) =>
     `/storage/pools/${enc(poolId)}/files/content?path=${encodeURIComponent(path)}`,
   fileTasks: (poolId: string) => `/storage/pools/${enc(poolId)}/files/tasks`,
+  filePurge: (poolId: string, path: string) =>
+    `/storage/pools/${enc(poolId)}/files/purge?path=${encodeURIComponent(path)}`,
+  trash: (poolId: string) => `/storage/pools/${enc(poolId)}/trash`,
+  trashRestore: (poolId: string) => `/storage/pools/${enc(poolId)}/trash/restore`,
 
   /* 运行时 */
   runtime: "/runtime",

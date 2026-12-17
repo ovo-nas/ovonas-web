@@ -4,6 +4,7 @@ import type { IconName } from "./components/Icon";
 export type PageKey =
   | "home"
   | "files"
+  | "recycle"
   | "shares"
   | "docker"
   | "store"
@@ -22,6 +23,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: "home", label: "主页", icon: "home", hash: "#/dashboard" },
   { key: "files", label: "文件管理", icon: "files", hash: "#/files" },
+  { key: "recycle", label: "回收站", icon: "trash", hash: "#/recycle" },
   { key: "shares", label: "文件共享", icon: "layers", hash: "#/shares" },
   { key: "docker", label: "Docker 管理", icon: "docker", hash: "#/docker" },
   { key: "store", label: "应用商店", icon: "store", hash: "#/store" },
@@ -39,6 +41,7 @@ export const SETTINGS_ITEM: NavItem = {
 export const PAGE_TITLES: Record<PageKey, string> = {
   home: "主页",
   files: "文件管理",
+  recycle: "回收站",
   shares: "文件共享",
   docker: "Docker 管理",
   store: "应用商店",
@@ -65,6 +68,7 @@ export type AppRoute =
   | { name: "login" }
   | { name: "home" }
   | { name: "files"; poolId: string | null; path: string }
+  | { name: "recycle" }
   | { name: "shares" }
   | { name: "docker" }
   | { name: "store"; appId: string | null }
@@ -106,6 +110,8 @@ export function parseRoute(hash: string): AppRoute {
         poolId: query.get("pool") || null,
         path: query.get("path") ?? "",
       };
+    case "recycle":
+      return { name: "recycle" };
     case "shares":
       return { name: "shares" };
     case "docker":
@@ -133,6 +139,8 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
       return "home";
     case "files":
       return "files";
+    case "recycle":
+      return "recycle";
     case "shares":
       return "shares";
     case "docker":
