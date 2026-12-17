@@ -410,11 +410,10 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       name: entry.name,
     }));
     setClipboard({ mode, items });
-    setNotice({
-      tone: "info",
-      title: mode === "move" ? "已剪切" : "已复制",
-      message: `${items.length} 项已放入剪贴板，进入目标文件夹后按 Ctrl+V 粘贴。`,
-    });
+    if (mode === "move") {
+      setSelected(new Set());
+      lastClickedIndex.current = null;
+    }
   };
 
   const copySelected = (mode: "copy" | "move") => {
@@ -1211,7 +1210,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             </button>
             <button
               type="button"
-              className="button button--outline"
+              className={
+                clipboard
+                  ? "button button--solid"
+                  : "button button--outline"
+              }
               onClick={() => void pasteClipboard()}
               disabled={!poolId || !clipboard || batchBusy}
               title={
