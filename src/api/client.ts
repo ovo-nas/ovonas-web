@@ -50,6 +50,7 @@ import {
   type StoragePoolDetail,
   type TaskReference,
   type StorageAlert,
+  type StorageExpandRequest,
   type WipeDeviceRequest,
 } from "./endpoints";
 import { describeProblem } from "./messages";
@@ -613,6 +614,17 @@ export function destroyStoragePool(
   payload: DestroyPoolRequest,
 ): Promise<TaskReference> {
   return request<TaskReference>(ENDPOINTS.storagePoolDestroy(id), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/** 在线扩容已挂载的 Btrfs 存储池。 */
+export function expandStoragePool(
+  id: string,
+  payload: StorageExpandRequest,
+): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.storagePoolExpand(id), {
     method: "POST",
     body: payload,
   });

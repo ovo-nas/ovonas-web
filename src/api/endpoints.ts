@@ -219,6 +219,13 @@ export interface DestroyPoolRequest {
   operation_digest?: string;
 }
 
+export interface StorageExpandRequest {
+  /** 新加入 Btrfs 池的空闲磁盘稳定标识。 */
+  device: string;
+  ticket?: string;
+  operation_digest?: string;
+}
+
 /** 磁盘擦除级别：只擦签名，或整盘写零。 */
 export type WipeLevel = "signatures" | "full_zero";
 
@@ -645,6 +652,7 @@ export const ENDPOINTS = {
   storageAlertDismiss: (id: string) => `/storage/alerts/${enc(id)}/dismiss`,
   storagePoolScrub: (id: string) => `/storage/pools/${enc(id)}/scrub`,
   storagePoolDestroy: (id: string) => `/storage/pools/${enc(id)}/destroy`,
+  storagePoolExpand: (id: string) => `/storage/pools/${enc(id)}/expand`,
   storagePoolsPlan: "/storage/pools/plan",
   storageDeviceWipe: (stableId: string) => `/storage/devices/${enc(stableId)}/wipe`,
   storageDevicePartition: (stableId: string) =>

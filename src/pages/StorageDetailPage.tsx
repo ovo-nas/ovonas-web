@@ -4,8 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ApiError,
   destroyStoragePool,
+  expandStoragePool,
   getStoragePool,
   isEndpointMissing,
+  listStorageDevices,
   listStoragePools,
   runPoolAction,
   taskIdOf,
@@ -18,7 +20,7 @@ import {
 } from "../api/endpoints";
 import type { Task } from "../api/types";
 import { Icon } from "../components/Icon";
-import { ConfirmDialog } from "../components/Modal";
+import { ConfirmDialog, Modal } from "../components/Modal";
 import { Notice, type ActionNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import {
@@ -28,6 +30,7 @@ import {
   TableSkeleton,
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
+import { Select } from "../components/Select";
 import {
   operationDigest,
   poolActionPlan,
@@ -83,6 +86,11 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const [destroyBusy, setDestroyBusy] = useState(false);
   const [destroyError, setDestroyError] = useState<string | null>(null);
 
+  const [expandOpen, setExpandOpen] = useState(false);
+  const [expandDevice, setExpandDevice] = useState("");
+  const [expandBusy, setExpandBusy] = useState(false);
+  const [expandError, setExpandError] = useState<string | null>(null);
+
   const [deleted, setDeleted] = useState(false);
 
   const detailQuery = useQuery({
@@ -93,6 +101,13 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
   const poolsQuery = useQuery({
     queryKey: ["storage", "pools"],
     queryFn: ({ signal }) => listStoragePools(signal),
+    retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
+  });
+
+  const expandDevicesQuery = useQuery({
+    queryKey: ["storage", "devices"],
+    queryFn: ({ signal }) => listStorageDevices(signal),
+    enabled: expandOpen,
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
 
@@ -251,6 +266,96 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
       }
     } finally {
       setBusy(null);
+    }
+  };
+
+  const expandCandidates = (expandDevicesQuery.data ?? []).filter(
+    (device) =>
+      (device.kind === "disk" || device.kind === "virtual") &&
+      !device.system_disk &&
+      !device.locked &&
+      !device.mounted &&
+      !device.in_use_by &&
+      !device.filesystem_uuid &&
+      Boolean(device.stable_id ?? device.id),
+  );
+
+  const openExpand = () => {
+    setExpandDevice("");
+    setExpandError(null);
+    setExpandOpen(true);
+  };
+
+  const handleExpand = async () => {
+    if (!expandDevice || expandBusy) return;
+    setExpandBusy(true);
+    setExpandError(null);
+    try {
+      const plan = {
+        action: "storage.btrfs.device_add",
+        device: expandDevice,
+        pool_id: pool.id,
+      };
+      const digest = await operationDigest(
+        "storage.btrfs.device_add",
+        pool.id,
+        plan,
+      );
+      const deviceInfo = expandCandidates.find(
+        (item) => (item.stable_id ?? item.id) === expandDevice,
+      );
+      const authorized = await requestReauth({
+        op: "storage.btrfs.device_add",
+        target: pool.id,
+        actionLabel: `扩容存储池「${pool.name}」`,
+        summary: (
+          <>
+            {deviceInfo
+              ? `${deviceInfo.model ?? deviceInfo.name ?? expandDevice} · ${formatBytes(deviceInfo.size_bytes ?? 0)}`
+              : expandDevice}
+            {" → "}
+            {pool.members.length + 1} 块成员
+          </>
+        ),
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      const result = await expandStoragePool(pool.id, {
+        device: expandDevice,
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      const nextTaskId = taskIdOf(result);
+      setExpandOpen(false);
+      if (nextTaskId) {
+        trackTask(nextTaskId, { onSettled: handleTaskSettled });
+        navigate(storageHash(pool.id));
+      } else {
+        setNotice({
+          tone: "ok",
+          title: "扩容请求已提交",
+          message: "Core 没有返回 task_id；请刷新确认成员列表。",
+        });
+        refreshAll();
+      }
+    } catch (error) {
+      if (isEndpointMissing(error)) {
+        setExpandOpen(false);
+        setNotice({
+          tone: "pending",
+          title: "后端未实现",
+          message: "在线扩容接口尚未提供。",
+          method: "POST",
+          path: ENDPOINTS.storagePoolExpand(pool.id),
+        });
+      } else if (error instanceof ApiError) {
+        setExpandError(`${error.message}（${error.code}）`);
+      } else {
+        setExpandError("扩容失败，请稍后重试");
+      }
+    } finally {
+      setExpandBusy(false);
     }
   };
 
@@ -434,6 +539,21 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
           >
             <Icon name="check" size={16} /> Scrub
           </button>
+          {isBtrfs ? (
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={openExpand}
+              disabled={busy !== null || pool.status !== "online"}
+              title={
+                pool.status === "online"
+                  ? "添加一块空闲磁盘，在线扩容 Btrfs 存储池"
+                  : "在线扩容需要存储池已挂载"
+              }
+            >
+              <Icon name="plus" size={16} /> 在线扩容
+            </button>
+          ) : null}
           <button
             type="button"
             className="button button--danger"
@@ -547,6 +667,82 @@ export function StorageDetailPage({ poolId, taskId }: StorageDetailPageProps) {
           </dl>
         </section>
       </div>
+
+      <Modal
+        open={expandOpen}
+        onClose={expandBusy ? () => undefined : () => setExpandOpen(false)}
+        title="在线扩容"
+        subtitle={pool.name}
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => setExpandOpen(false)}
+              disabled={expandBusy}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="button button--solid"
+              onClick={() => void handleExpand()}
+              disabled={expandBusy || !expandDevice}
+            >
+              {expandBusy ? "提交中…" : "开始扩容"}
+            </button>
+          </>
+        }
+      >
+        <div className="stack">
+          <p className="muted">
+            向已挂载的 Btrfs 存储池添加一块空闲磁盘，扩容过程中无需卸载存储池。
+          </p>
+          {expandDevicesQuery.isPending ? (
+            <TableSkeleton rows={2} columns={1} label="正在读取可用磁盘…" />
+          ) : isEndpointMissing(expandDevicesQuery.error) ? (
+            <PendingPanel
+              method="GET"
+              path={ENDPOINTS.storageDevices}
+              description="设备列表接口尚未提供。"
+              onRetry={() => void expandDevicesQuery.refetch()}
+            />
+          ) : expandDevicesQuery.isError ? (
+            <ErrorPanel
+              error={expandDevicesQuery.error}
+              title="无法读取可用磁盘"
+              onRetry={() => void expandDevicesQuery.refetch()}
+            />
+          ) : expandCandidates.length === 0 ? (
+            <div className="alert alert--warn" role="status">
+              当前没有可用于扩容的空闲磁盘；请先擦除目标磁盘签名或释放其所属存储池。
+            </div>
+          ) : (
+            <div className="field">
+              <span>新增磁盘</span>
+              <Select
+                value={expandDevice}
+                options={expandCandidates.map((device) => {
+                  const value = device.stable_id ?? device.id;
+                  return {
+                    value,
+                    label: `${device.model ?? device.name ?? value} · ${formatBytes(device.size_bytes ?? 0)}`,
+                    description: device.path ?? value,
+                  };
+                })}
+                onChange={setExpandDevice}
+                ariaLabel="扩容新增磁盘"
+                placeholder="选择一块空闲磁盘"
+              />
+            </div>
+          )}
+          {expandError ? (
+            <div className="alert alert--error" role="alert">
+              <strong>{expandError}</strong>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={destroyOpen}
