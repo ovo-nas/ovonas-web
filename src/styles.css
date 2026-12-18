@@ -35,24 +35,24 @@
 
 /* 深色档：同一套结构，只换色板；不使用发光与渐变。 */
 :root[data-theme="dark"] {
-  --bg: #121211;
-  --panel: #1b1b19;
-  --rail: #151514;
-  --ink: #f1f1ea;
-  --muted: #9c9c92;
-  --line: #2b2b28;
-  --line-strong: #3d3d38;
-  --ok: #63c186;
-  --warn: #d8a35b;
-  --error: #e57d72;
-  --invert-bg: #2e2e29;
-  --invert-fg: #f1f1ea;
-  --invert-hover: #3a3a34;
-  --bar: #8c8c82;
-  --hover: #232320;
-  --track: #2a2a26;
-  --code-bg: #232320;
-  --ring: rgba(241, 241, 234, 0.14);
+  --bg: #1d1f22;
+  --panel: #26292d;
+  --rail: #202327;
+  --ink: #eef0f2;
+  --muted: #a6abb3;
+  --line: #363a40;
+  --line-strong: #474c54;
+  --ok: #6fcf97;
+  --warn: #e0ad63;
+  --error: #ef857b;
+  --invert-bg: #3a3f47;
+  --invert-fg: #f5f6f7;
+  --invert-hover: #474d56;
+  --bar: #a3a8af;
+  --hover: #30343a;
+  --track: #363a40;
+  --code-bg: #2d3035;
+  --ring: rgba(238, 240, 242, 0.16);
   color-scheme: dark;
 }
 
@@ -818,7 +818,7 @@ p {
 }
 
 :root[data-theme="dark"] {
-  --overlay: rgba(0, 0, 0, 0.62);
+  --overlay: rgba(10, 12, 16, 0.5);
 }
 
 .sr-only {
@@ -2249,7 +2249,7 @@ select.input {
 }
 
 :root[data-theme="dark"] .select__menu {
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
 }
 
 .select__option {
