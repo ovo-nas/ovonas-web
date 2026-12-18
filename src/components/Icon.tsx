@@ -33,7 +33,8 @@ export type IconName =
   | "download"
   | "play"
   | "stop"
-  | "info";
+  | "info"
+  | "edit";
 
 const PATHS: Record<IconName, ReactNode> = {
   home: (
@@ -193,6 +194,12 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   play: <path d="M8 5.5v13l10-6.5z" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
+  edit: (
+    <>
+      <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+      <path d="M13.5 6.5l3 3" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="8.5" />

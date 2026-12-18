@@ -443,6 +443,16 @@ export interface CreateUserRequest {
   disabled?: boolean;
 }
 
+export interface UpdateUserRequest {
+  username?: string;
+  display_name?: string;
+  role?: Role;
+  host_uid?: number;
+  host_gid?: number;
+  password?: string;
+  disabled?: boolean;
+}
+
 export interface CreateGroupRequest {
   name: string;
   gid?: number;

@@ -44,6 +44,7 @@ import {
   type SetupStatus,
   type Share,
   type UpdateShareRequest,
+  type UpdateUserRequest,
   type RuntimeStatus,
   type StorageDevice,
   type StoragePool,
@@ -872,6 +873,11 @@ export async function listGroups(signal?: AbortSignal): Promise<NasGroup[]> {
 
 export function createUser(payload: CreateUserRequest): Promise<NasUser> {
   return request<NasUser>(ENDPOINTS.users, { method: "POST", body: payload });
+}
+
+/** 更新用户资料、角色、密码或宿主机身份映射（身份字段变更需 X-Ovonas-Ticket）。 */
+export function updateUser(id: number | string, payload: UpdateUserRequest): Promise<NasUser> {
+  return request<NasUser>(ENDPOINTS.user(id), { method: "PATCH", body: payload });
 }
 
 /**

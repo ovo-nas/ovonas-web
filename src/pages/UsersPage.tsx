@@ -9,8 +9,14 @@ import {
   isEndpointMissing,
   listGroups,
   listUsers,
+  updateUser,
 } from "../api/client";
-import { ENDPOINTS, type NasUser, type Role } from "../api/endpoints";
+import {
+  ENDPOINTS,
+  type NasUser,
+  type Role,
+  type UpdateUserRequest,
+} from "../api/endpoints";
 import { ConfirmDialog, Modal } from "../components/Modal";
 import { Select } from "../components/Select";
 import { Icon } from "../components/Icon";
@@ -35,10 +41,12 @@ const ROLE_OPTIONS: Array<{ value: Role; label: string; description: string }> =
 
 interface UserFormState {
   username: string;
+  displayName: string;
   password: string;
   role: Role;
   hostUid: string;
   hostGid: string;
+  disabled: boolean;
 }
 
 interface GroupFormState {
@@ -53,7 +61,15 @@ interface FormError {
 }
 
 function emptyUserForm(): UserFormState {
-  return { username: "", password: "", role: "user", hostUid: "", hostGid: "" };
+  return {
+    username: "",
+    displayName: "",
+    password: "",
+    role: "user",
+    hostUid: "",
+    hostGid: "",
+    disabled: false,
+  };
 }
 
 function emptyGroupForm(): GroupFormState {
@@ -70,9 +86,10 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [notice, setNotice] = useState<ActionNotice | null>(null);
 
   const [userOpen, setUserOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<NasUser | null>(null);
   const [userForm, setUserForm] = useState<UserFormState>(emptyUserForm);
   const [userError, setUserError] = useState<FormError | null>(null);
-  const [creatingUser, setCreatingUser] = useState(false);
+  const [savingUser, setSavingUser] = useState(false);
 
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupForm, setGroupForm] = useState<GroupFormState>(emptyGroupForm);
@@ -82,8 +99,24 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [deleteUserTarget, setDeleteUserTarget] = useState<NasUser | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const openUserModal = () => {
+  const openCreateUserModal = () => {
+    setEditingUser(null);
     setUserForm(emptyUserForm());
+    setUserError(null);
+    setUserOpen(true);
+  };
+
+  const openEditUserModal = (user: NasUser) => {
+    setEditingUser(user);
+    setUserForm({
+      username: user.username,
+      displayName: user.display_name ?? "",
+      password: "",
+      role: user.role as Role,
+      hostUid: user.host_uid == null ? "" : String(user.host_uid),
+      hostGid: user.host_gid == null ? "" : String(user.host_gid),
+      disabled: Boolean(user.disabled),
+    });
     setUserError(null);
     setUserOpen(true);
   };
@@ -105,15 +138,20 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
 
-  const handleCreateUser = async () => {
-    if (creatingUser) return;
+  const handleSaveUser = async () => {
+    if (savingUser) return;
     const username = userForm.username.trim();
     if (!username) {
       setUserError({ code: "request.validation_failed", message: "请输入用户名" });
       return;
     }
-    if (!userForm.password) {
+    const isEdit = editingUser !== null;
+    if (!isEdit && !userForm.password) {
       setUserError({ code: "request.validation_failed", message: "请输入初始密码" });
+      return;
+    }
+    if (userForm.password && userForm.password.length < 8) {
+      setUserError({ code: "request.validation_failed", message: "密码至少需要 8 个字符" });
       return;
     }
     const hostUid = userForm.hostUid.trim();
@@ -129,38 +167,88 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       setUserError({ code: "request.validation_failed", message: "宿主机 UID/GID 必须是非负整数" });
       return;
     }
+    const hostUidNumber = Number(hostUid);
+    const hostGidNumber = Number(hostGid);
+    const displayName = userForm.displayName.trim();
+    const roleLabel = ROLE_OPTIONS.find((option) => option.value === userForm.role)?.label;
 
-    setCreatingUser(true);
+    setSavingUser(true);
     setUserError(null);
     try {
-      const authorized = await requestReauth({
-        op: "user.create",
-        target: username,
-        actionLabel: `创建用户「${username}」`,
-        summary: (
-          <>
-            角色 {ROLE_OPTIONS.find((option) => option.value === userForm.role)?.label}
-            {` · 宿主 UID ${hostUid} · GID ${hostGid}`}
-          </>
-        ),
-        digest: {
-          username,
-          uid: Number(hostUid),
-          gid: Number(hostGid),
-        },
-      });
-      if (!authorized) return;
+      if (!isEdit) {
+        const authorized = await requestReauth({
+          op: "user.create",
+          target: username,
+          actionLabel: `创建用户「${username}」`,
+          summary: (
+            <>
+              角色 {roleLabel}
+              {` · 宿主 UID ${hostUidNumber} · GID ${hostGidNumber}`}
+            </>
+          ),
+          digest: { username, uid: hostUidNumber, gid: hostGidNumber },
+        });
+        if (!authorized) return;
 
-      await createUser({
-        username,
-        password: userForm.password,
-        role: userForm.role,
-        host_uid: Number(hostUid),
-        host_gid: Number(hostGid),
-      });
+        await createUser({
+          username,
+          display_name: displayName || undefined,
+          password: userForm.password,
+          role: userForm.role,
+          host_uid: hostUidNumber,
+          host_gid: hostGidNumber,
+          disabled: userForm.disabled,
+        });
+        setUserOpen(false);
+        setUserForm(emptyUserForm());
+        setNotice({ tone: "ok", title: "用户已创建", message: username });
+        void usersQuery.refetch();
+        return;
+      }
+
+      const target = editingUser;
+      const payload: UpdateUserRequest = {};
+      if (username !== target.username) payload.username = username;
+      if (displayName !== (target.display_name ?? "")) payload.display_name = displayName;
+      if (userForm.role !== target.role) payload.role = userForm.role;
+      if (target.host_uid == null || hostUidNumber !== target.host_uid) {
+        payload.host_uid = hostUidNumber;
+      }
+      if (target.host_gid == null || hostGidNumber !== target.host_gid) {
+        payload.host_gid = hostGidNumber;
+      }
+      if (userForm.disabled !== Boolean(target.disabled)) payload.disabled = userForm.disabled;
+      if (userForm.password) payload.password = userForm.password;
+
+      if (Object.keys(payload).length === 0) {
+        setUserOpen(false);
+        return;
+      }
+
+      const identityChanged =
+        payload.username !== undefined ||
+        payload.host_uid !== undefined ||
+        payload.host_gid !== undefined;
+      if (identityChanged) {
+        const authorized = await requestReauth({
+          op: "user.update",
+          target: username,
+          actionLabel: `修改用户「${target.username}」`,
+          summary: (
+            <>
+              用户名 {username} · 宿主 UID {hostUidNumber} · GID {hostGidNumber}
+            </>
+          ),
+          digest: { username, uid: hostUidNumber, gid: hostGidNumber },
+        });
+        if (!authorized) return;
+      }
+
+      await updateUser(target.id, payload);
       setUserOpen(false);
+      setEditingUser(null);
       setUserForm(emptyUserForm());
-      setNotice({ tone: "ok", title: "用户已创建", message: username });
+      setNotice({ tone: "ok", title: "用户已更新", message: username });
       void usersQuery.refetch();
     } catch (error) {
       if (isEndpointMissing(error)) {
@@ -168,17 +256,20 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         setNotice({
           tone: "pending",
           title: "后端未实现",
-          message: "重新认证已通过，但用户创建接口尚未提供。",
-          method: "POST",
-          path: ENDPOINTS.users,
+          message: isEdit ? "重新认证已通过，但用户更新接口尚未提供。" : "重新认证已通过，但用户创建接口尚未提供。",
+          method: isEdit ? "PATCH" : "POST",
+          path: isEdit && editingUser ? ENDPOINTS.user(editingUser.id) : ENDPOINTS.users,
         });
       } else if (error instanceof ApiError) {
         setUserError({ code: error.code, message: error.message, detail: error.detail });
       } else {
-        setUserError({ code: "internal.error", message: "创建用户失败" });
+        setUserError({
+          code: "internal.error",
+          message: isEdit ? "更新用户失败" : "创建用户失败",
+        });
       }
     } finally {
-      setCreatingUser(false);
+      setSavingUser(false);
     }
   };
 
@@ -290,7 +381,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       <button
         type="button"
         className="button button--outline"
-        onClick={openUserModal}
+        onClick={openCreateUserModal}
       >
         <Icon name="plus" size={16} /> 新建用户
       </button>
@@ -354,7 +445,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             title="还没有用户"
             description="至少保留一个管理员账号；创建用户需要宿主机 sudo 密码二次认证。"
             action={
-              <button type="button" className="button button--outline" onClick={openUserModal}>
+              <button type="button" className="button button--outline" onClick={openCreateUserModal}>
                 <Icon name="plus" size={16} /> 新建用户
               </button>
             }
@@ -366,7 +457,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <tr>
                   <th>用户名</th>
                   <th>角色</th>
-                  <th>宿主 UID</th>
+                  <th>宿主 UID / GID</th>
                   <th>显示名</th>
                   <th>状态</th>
                   <th className="actions-col">操作</th>
@@ -382,7 +473,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     <td>
                       <span className="tag">{formatRole(user.role)}</span>
                     </td>
-                    <td className="mono">{user.host_uid ?? "—"}</td>
+                    <td className="mono">
+                      {user.host_uid ?? "—"} / {user.host_gid ?? "—"}
+                    </td>
                     <td className="cell-wrap">
                       {user.display_name ?? <span className="muted">—</span>}
                     </td>
@@ -392,6 +485,15 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </StatusBadge>
                     </td>
                     <td className="actions-col">
+                      <button
+                        type="button"
+                        className="icon-button icon-button--sm"
+                        title="编辑用户"
+                        aria-label={`编辑用户 ${user.username}`}
+                        onClick={() => openEditUserModal(user)}
+                      >
+                        <Icon name="edit" size={15} />
+                      </button>
                       <button
                         type="button"
                         className="icon-button icon-button--sm"
@@ -483,22 +585,35 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
 
       <Modal
         open={userOpen}
-        onClose={creatingUser ? () => undefined : () => setUserOpen(false)}
-        title="新建用户"
-        subtitle="创建后会写入审计日志，并映射到宿主机 UID/GID"
+        onClose={savingUser ? () => undefined : () => setUserOpen(false)}
+        title={editingUser ? "编辑用户" : "新建用户"}
+        subtitle={
+          editingUser
+            ? `用户 #${editingUser.id} · 修改后会写入审计日志`
+            : "创建后会写入审计日志，并映射到宿主机 UID/GID"
+        }
         size="md"
         footer={
           <>
-            <button type="button" className="button button--outline" onClick={() => setUserOpen(false)} disabled={creatingUser}>
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => setUserOpen(false)}
+              disabled={savingUser}
+            >
               取消
             </button>
             <button
               type="button"
               className="button button--solid"
-              onClick={() => void handleCreateUser()}
-              disabled={creatingUser}
+              onClick={() => void handleSaveUser()}
+              disabled={savingUser}
             >
-              {creatingUser ? "创建中…" : "重新认证并创建"}
+              {savingUser
+                ? "保存中…"
+                : editingUser
+                  ? "保存修改"
+                  : "重新认证并创建"}
             </button>
           </>
         }
@@ -507,7 +622,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           className="stack"
           onSubmit={(event) => {
             event.preventDefault();
-            void handleCreateUser();
+            void handleSaveUser();
           }}
         >
           {userError ? (
@@ -531,20 +646,45 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               />
             </label>
             <label className="field">
-              <span>初始密码</span>
+              <span>显示名（昵称）</span>
+              <input
+                value={userForm.displayName}
+                onChange={(event) =>
+                  setUserForm((form) => ({ ...form, displayName: event.target.value }))
+                }
+                placeholder="可选"
+                autoComplete="off"
+              />
+            </label>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              <span>{editingUser ? "新密码（留空不修改）" : "初始密码"}</span>
               <input
                 type="password"
                 value={userForm.password}
                 onChange={(event) =>
                   setUserForm((form) => ({ ...form, password: event.target.value }))
                 }
-                placeholder="••••••••"
+                placeholder={editingUser ? "留空保持不变" : "••••••••"}
                 autoComplete="new-password"
               />
             </label>
+            {editingUser ? (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={userForm.disabled}
+                  onChange={(event) =>
+                    setUserForm((form) => ({ ...form, disabled: event.target.checked }))
+                  }
+                />
+                <span>禁用该用户（禁止登录）</span>
+              </label>
+            ) : null}
           </div>
           <div className="field">
-            <span>角色</span>
+            <span>角色与权限</span>
             <Select
               value={userForm.role}
               options={ROLE_OPTIONS}
@@ -577,7 +717,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             </label>
           </div>
           <p className="modal-hint muted">
-            宿主机 UID/GID 需对应已有用户；身份映射变更会绑定本次重新认证票据。
+            {editingUser
+              ? "修改用户名、宿主 UID/GID 需要重新认证；修改密码、角色或禁用状态会吊销该用户的现有会话。"
+              : "宿主机 UID/GID 需对应已有用户；身份映射变更会绑定本次重新认证票据。"}
           </p>
         </form>
       </Modal>
