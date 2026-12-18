@@ -471,10 +471,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       <div className="cell-sub">#{user.id}</div>
                     </td>
                     <td>
-                      <span className="tag">{formatRole(user.role)}</span>
                       {user.is_super_admin ? (
-                        <div className="cell-sub">超级管理员 · 受保护</div>
-                      ) : null}
+                        <span
+                          className="tag tag--locked"
+                          title="受保护的超级管理员：不可删除、禁用或降级"
+                        >
+                          <Icon name="lock" size={12} /> 超级管理员
+                        </span>
+                      ) : (
+                        <span className="tag">{formatRole(user.role)}</span>
+                      )}
                     </td>
                     <td className="mono">
                       {user.host_uid ?? "—"} / {user.host_gid ?? "—"}
@@ -684,7 +690,14 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               />
             </label>
             {editingUser ? (
-              <label className="checkbox">
+              <label
+                className={`checkbox${editingUser.is_super_admin ? " checkbox--locked" : ""}`}
+                title={
+                  editingUser.is_super_admin
+                    ? "超级管理员受保护，不可禁用"
+                    : undefined
+                }
+              >
                 <input
                   type="checkbox"
                   checked={userForm.disabled}
@@ -695,14 +708,21 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 />
                 <span>
                   {editingUser.is_super_admin
-                    ? "超级管理员不可禁用"
+                    ? "禁用该用户（受保护，不可操作）"
                     : "禁用该用户（禁止登录）"}
                 </span>
               </label>
             ) : null}
           </div>
           <div className="field">
-            <span>角色与权限</span>
+            <span className="field__label-row">
+              角色与权限
+              {editingUser?.is_super_admin ? (
+                <span className="locked-hint">
+                  <Icon name="lock" size={12} /> 已锁定
+                </span>
+              ) : null}
+            </span>
             <Select
               value={userForm.role}
               options={ROLE_OPTIONS}
