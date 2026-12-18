@@ -445,6 +445,11 @@ export interface CreateUserRequest {
   disabled?: boolean;
 }
 
+export interface NextHostIds {
+  host_uid: number;
+  host_gid: number;
+}
+
 export interface UpdateUserRequest {
   username?: string;
   display_name?: string;
@@ -704,6 +709,7 @@ export const ENDPOINTS = {
 
   /* 用户 */
   users: "/users",
+  usersNextHostIds: "/users/next-host-ids",
   user: (id: number | string) => `/users/${enc(String(id))}`,
   groups: "/groups",
   group: (id: number | string) => `/groups/${enc(String(id))}`,

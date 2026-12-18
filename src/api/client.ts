@@ -32,6 +32,7 @@ import {
   type ListResponse,
   type NasGroup,
   type NasUser,
+  type NextHostIds,
   type PlanIssue,
   type PoolAction,
   type PartitionDeviceRequest,
@@ -869,6 +870,10 @@ export async function listUsers(signal?: AbortSignal): Promise<NasUser[]> {
 export async function listGroups(signal?: AbortSignal): Promise<NasGroup[]> {
   const result = await request<unknown>(ENDPOINTS.groups, { signal });
   return itemsFrom<NasGroup>(result, ["items", "groups"]);
+}
+
+export function getNextUserHostIds(): Promise<NextHostIds> {
+  return request<NextHostIds>(ENDPOINTS.usersNextHostIds);
 }
 
 export function createUser(payload: CreateUserRequest): Promise<NasUser> {

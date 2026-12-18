@@ -6,6 +6,7 @@ import {
   createGroup,
   createUser,
   deleteUser,
+  getNextUserHostIds,
   isEndpointMissing,
   listGroups,
   listUsers,
@@ -99,11 +100,25 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [deleteUserTarget, setDeleteUserTarget] = useState<NasUser | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
+  const loadAutoHostIds = async () => {
+    try {
+      const ids = await getNextUserHostIds();
+      setUserForm((form) => ({
+        ...form,
+        hostUid: String(ids.host_uid),
+        hostGid: String(ids.host_gid),
+      }));
+    } catch {
+      // 提交时会再次请求并展示错误。
+    }
+  };
+
   const openCreateUserModal = () => {
     setEditingUser(null);
     setUserForm(emptyUserForm());
     setUserError(null);
     setUserOpen(true);
+    void loadAutoHostIds();
   };
 
   const openEditUserModal = (user: NasUser) => {
@@ -154,12 +169,30 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       setUserError({ code: "request.validation_failed", message: "密码至少需要 8 个字符" });
       return;
     }
-    const hostUid = userForm.hostUid.trim();
-    const hostGid = userForm.hostGid.trim();
+    let hostUid = userForm.hostUid.trim();
+    let hostGid = userForm.hostGid.trim();
+    if (!isEdit && (!hostUid || !hostGid)) {
+      setSavingUser(true);
+      try {
+        const ids = await getNextUserHostIds();
+        hostUid = String(ids.host_uid);
+        hostGid = String(ids.host_gid);
+        setUserForm((form) => ({ ...form, hostUid, hostGid }));
+      } catch (error) {
+        setSavingUser(false);
+        if (error instanceof ApiError) {
+          setUserError({ code: error.code, message: error.message, detail: error.detail });
+        } else {
+          setUserError({ code: "internal.error", message: "自动分配宿主机 UID/GID 失败" });
+        }
+        return;
+      }
+      setSavingUser(false);
+    }
     if (!hostUid || !hostGid) {
       setUserError({
         code: "request.validation_failed",
-        message: "请填写宿主机 UID 与 GID（需对应宿主机已有用户）",
+        message: "宿主机 UID/GID 自动分配失败，请重试",
       });
       return;
     }
@@ -733,32 +766,34 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
           <div className="field-row">
             <label className="field">
-              <span>宿主 UID</span>
+              <span>{editingUser ? "宿主 UID" : "宿主 UID（自动分配）"}</span>
               <input
                 inputMode="numeric"
                 value={userForm.hostUid}
+                disabled={!editingUser}
                 onChange={(event) =>
                   setUserForm((form) => ({ ...form, hostUid: event.target.value }))
                 }
-                placeholder="1001"
+                placeholder={editingUser ? "1001" : "自动分配中…"}
               />
             </label>
             <label className="field">
-              <span>宿主 GID</span>
+              <span>{editingUser ? "宿主 GID" : "宿主 GID（自动分配）"}</span>
               <input
                 inputMode="numeric"
                 value={userForm.hostGid}
+                disabled={!editingUser}
                 onChange={(event) =>
                   setUserForm((form) => ({ ...form, hostGid: event.target.value }))
                 }
-                placeholder="1001"
+                placeholder={editingUser ? "1001" : "自动分配中…"}
               />
             </label>
           </div>
           <p className="modal-hint muted">
             {editingUser
               ? "修改用户名会同步重命名 Linux 账号；修改 UID/GID 会同步调整 Linux 账号（不自动递归 chown 旧文件）；以上需要重新认证。修改密码会同步更新 Linux 账号密码（Web/WebDAV/FTP/SMB/二次认证统一）并吊销现有会话。"
-              : "创建时会在宿主机创建同名 Linux 用户与用户组（使用填写的 UID/GID，需未被占用），并通过 chpasswd 设置初始密码；已存在同名同 UID/GID 的 Linux 账号会直接复用。"}
+              : "宿主 UID/GID 会自动分配并显示在上方，同时创建同名 Linux 用户与用户组；若自动分配的值冲突或需要复用已有账号，可在创建后编辑调整。"}
           </p>
         </form>
       </Modal>
