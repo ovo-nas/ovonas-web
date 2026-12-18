@@ -757,8 +757,8 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
           <p className="modal-hint muted">
             {editingUser
-              ? "修改用户名、宿主 UID/GID 需要重新认证；修改密码会统一更新 Web、SMB 与二次认证密码，并吊销该用户现有会话。"
-              : "宿主机 UID/GID 需对应已有用户；身份映射变更会绑定本次重新认证票据。"}
+              ? "修改用户名、宿主 UID/GID 需要重新认证；修改密码会通过 Helper 更新映射的 Linux 账号密码（Web、WebDAV、FTP、SMB、二次认证统一），并吊销该用户现有会话。"
+              : "宿主机 UID/GID 需对应已有 Linux 用户；创建时会把该 Linux 账号密码设置为初始密码，映射变更绑定本次重新认证票据。"}
           </p>
         </form>
       </Modal>
