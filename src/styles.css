@@ -2394,6 +2394,42 @@ select.input {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
 }
 
+.device-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 2px;
+}
+
+.device-reason-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.device-reason-group:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.device-reason-group__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.device-reason-group__head .card__hint {
+  margin-top: 0;
+  max-width: none;
+}
+
+.device-reason-group .device-grid--protected {
+  margin-top: 0;
+}
+
 .device-card {
   display: flex;
   flex-direction: column;

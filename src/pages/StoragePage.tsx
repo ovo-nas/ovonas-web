@@ -37,7 +37,7 @@ import {
 import { StatusBadge } from "../components/StatusBadge";
 import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatBytes } from "../lib/format";
-import { capacityPercent, deviceBlockReason, deviceLabel, memberId } from "../lib/storage";
+import { capacityPercent, deviceLabel, memberId } from "../lib/storage";
 import {
   poolStatusLabel,
   poolStatusTone,
@@ -103,13 +103,123 @@ function partitionsOf(disk: StorageDevice, devices: StorageDevice[]): StorageDev
   return devices.filter((item) => partitionBelongsTo(item, disk));
 }
 
-function DeviceProtection({ device }: { device: StorageDevice }) {
+type ProtectedReasonKey =
+  | "system"
+  | "pool"
+  | "mounted"
+  | "filesystem"
+  | "locked"
+  | "occupied";
+
+interface ProtectedGroupDef {
+  key: ProtectedReasonKey;
+  title: string;
+  hint: string;
+}
+
+const PROTECTED_GROUP_DEFS: ProtectedGroupDef[] = [
+  {
+    key: "system",
+    title: "系统盘",
+    hint: "根 / boot / EFI / swap 所在磁盘，硬锁保护，不可用于存储池或擦除",
+  },
+  {
+    key: "pool",
+    title: "被已知存储池占用",
+    hint: "属于 ovoNAS 存储池成员，请在对应存储池中卸载、扩容或删除",
+  },
+  {
+    key: "mounted",
+    title: "已挂载的其他文件系统",
+    hint: "挂载中的设备禁止擦除或加入存储池，请先在宿主机卸载",
+  },
+  {
+    key: "filesystem",
+    title: "磁盘内已有文件系统 / 分区",
+    hint: "未挂载但带有文件系统签名或分区信息，擦除签名后可作为空盘使用",
+  },
+  {
+    key: "locked",
+    title: "其他锁定 / 无法判定设备",
+    hint: "缺少稳定标识或用途无法判定，默认锁定",
+  },
+  {
+    key: "occupied",
+    title: "被其他用途占用",
+    hint: "被 LVM / LUKS / DM 等占用，请先在宿主机处理",
+  },
+];
+
+function classifyProtectedDevice(
+  device: StorageDevice,
+  partitions: StorageDevice[],
+  poolName: string | undefined,
+): ProtectedReasonKey | null {
+  if (device.system_disk) return "system";
+  if (poolName) return "pool";
+  if (!device.stable_id) return "locked";
+  if (device.locked) return "locked";
+  if (device.mounted) return "mounted";
+  if (
+    device.filesystem ||
+    device.filesystem_uuid ||
+    partitions.length > 0 ||
+    partitions.some((part) => part.filesystem || part.filesystem_uuid)
+  ) {
+    return "filesystem";
+  }
+  if (device.in_use_by) return "occupied";
+  return null;
+}
+
+function protectedDeviceReason(
+  device: StorageDevice,
+  reason: ProtectedReasonKey,
+  partitions: StorageDevice[],
+): string | null {
+  switch (reason) {
+    case "system":
+      return device.lock_reason ?? "根 / boot / EFI / swap 所在磁盘";
+    case "pool":
+      return null;
+    case "mounted":
+      return device.in_use_by?.startsWith("/")
+        ? `已挂载于 ${device.in_use_by}`
+        : "当前处于挂载状态";
+    case "filesystem":
+      if (device.filesystem_uuid) return `已有文件系统 UUID ${device.filesystem_uuid}`;
+      if (partitions.length > 0) {
+        const formatted = partitions.filter(
+          (part) => part.filesystem || part.filesystem_uuid,
+        ).length;
+        return formatted > 0
+          ? `${partitions.length} 个分区（其中 ${formatted} 个已有文件系统）`
+          : `${partitions.length} 个分区`;
+      }
+      return "已有文件系统或分区信息";
+    case "locked":
+      return device.lock_reason ?? "缺少稳定标识或设备用途无法判定";
+    case "occupied":
+      return device.in_use_by ? `被 ${device.in_use_by} 占用` : "被其他用途占用";
+  }
+}
+
+function DeviceProtection({
+  device,
+  poolName,
+}: {
+  device: StorageDevice;
+  poolName?: string;
+}) {
   if (device.system_disk) {
     return (
       <StatusBadge tone="warn" title={device.lock_reason ?? "根 / boot / efi / swap 所在磁盘"}>
         <Icon name="lock" size={12} /> 系统盘
       </StatusBadge>
     );
+  }
+  if (poolName) {
+    return <StatusBadge tone="ok">使用中 · {poolName}</StatusBadge>;
   }
   if (device.locked) {
     return (
@@ -118,8 +228,14 @@ function DeviceProtection({ device }: { device: StorageDevice }) {
       </StatusBadge>
     );
   }
+  if (device.mounted) {
+    return <StatusBadge tone="warn">已挂载</StatusBadge>;
+  }
+  if (device.filesystem || device.filesystem_uuid) {
+    return <StatusBadge tone="warn">已有文件系统</StatusBadge>;
+  }
   if (device.in_use_by) {
-    return <StatusBadge tone="ok">使用中 · {device.in_use_by}</StatusBadge>;
+    return <StatusBadge tone="warn">占用 · {device.in_use_by}</StatusBadge>;
   }
   return <StatusBadge tone="neutral">可操作</StatusBadge>;
 }
@@ -185,10 +301,29 @@ export function StoragePage({
   const physicalDisks = devices.filter(
     (device) => device.kind !== "partition" && device.kind !== "loop" && device.kind !== "optical",
   );
-  const availableDisks = physicalDisks.filter(
-    (device) => !device.system_disk && !device.locked && !device.mounted && !device.in_use_by,
+  const poolNameByMember = new Map<string, string>();
+  for (const pool of pools) {
+    for (const member of pool.members) {
+      poolNameByMember.set(memberId(member), pool.name);
+    }
+  }
+  const classifiedDisks = physicalDisks.map((device) => {
+    const partitions = partitionsOf(device, devices);
+    const poolName = poolNameByMember.get(device.stable_id ?? device.id);
+    const reason = classifyProtectedDevice(device, partitions, poolName);
+    return { device, partitions, poolName, reason };
+  });
+  const availableDisks = classifiedDisks
+    .filter((item) => item.reason === null)
+    .map((item) => item.device);
+  const protectedGroups = PROTECTED_GROUP_DEFS.map((def) => ({
+    ...def,
+    items: classifiedDisks.filter((item) => item.reason === def.key),
+  })).filter((group) => group.items.length > 0);
+  const protectedCount = protectedGroups.reduce(
+    (total, group) => total + group.items.length,
+    0,
   );
-  const protectedDisks = physicalDisks.filter((device) => !availableDisks.includes(device));
 
   const refresh = () => {
     void devicesQuery.refetch();
@@ -593,49 +728,97 @@ export function StoragePage({
               </div>
             )}
 
-            {protectedDisks.length > 0 ? (
+            {protectedGroups.length > 0 ? (
               <details className="device-more">
                 <summary>
-                  受保护 / 使用中设备（{protectedDisks.length}）
-                  <span className="muted"> · 系统盘、已挂载或已被池占用的磁盘</span>
+                  受保护 / 使用中设备（{protectedCount}）
+                  <span className="muted"> · 按原因分组</span>
                 </summary>
-                <div className="device-grid device-grid--protected">
-                  {protectedDisks.map((device) => {
-                    const stable = deviceLabel(device);
-                    const partitions = partitionsOf(device, devices);
-                    return (
-                      <article className="device-card device-card--protected" key={device.id}>
-                        <header className="device-card__head">
-                          <div className="device-card__identity">
-                            <div className="device-card__title">{device.model ?? "未知型号"}</div>
-                            <div className="device-card__meta mono">
-                              {device.name ?? device.path ?? device.id}
-                              <span className="tag tag--inline">{deviceKindLabel(device.kind)}</span>
-                            </div>
-                          </div>
-                          <div className="device-card__size">{formatBytes(device.size_bytes)}</div>
-                        </header>
-                        <div className="device-card__badges">
-                          <DeviceProtection device={device} />
-                          {partitions.length > 0 ? (
-                            <span className="tag">{partitions.length} 个分区</span>
-                          ) : null}
-                          {device.filesystem ? <span className="tag">{device.filesystem}</span> : null}
-                        </div>
-                        <div className="device-card__stable mono" title="稳定标识">
-                          {stable}
-                        </div>
-                        {device.lock_reason || deviceBlockReason(device) ? (
-                          <p
-                            className="device-card__reason"
-                            title={device.lock_reason ?? deviceBlockReason(device) ?? undefined}
-                          >
-                            {device.lock_reason ?? deviceBlockReason(device)}
-                          </p>
-                        ) : null}
-                      </article>
-                    );
-                  })}
+                <div className="device-groups">
+                  {protectedGroups.map((group) => (
+                    <section className="device-reason-group" key={group.key}>
+                      <div className="device-reason-group__head">
+                        <h3 className="device-section__title">{group.title}</h3>
+                        <span className="tag">{group.items.length} 块</span>
+                        <p className="card__hint">{group.hint}</p>
+                      </div>
+                      <div className="device-grid device-grid--protected">
+                        {group.items.map(({ device, partitions, poolName }) => {
+                          const stable = deviceLabel(device);
+                          const reason = protectedDeviceReason(
+                            device,
+                            group.key,
+                            partitions,
+                          );
+                          return (
+                            <article
+                              className="device-card device-card--protected"
+                              key={device.id}
+                            >
+                              <header className="device-card__head">
+                                <div className="device-card__identity">
+                                  <div className="device-card__title">
+                                    {device.model ?? "未知型号"}
+                                  </div>
+                                  <div className="device-card__meta mono">
+                                    {device.name ?? device.path ?? device.id}
+                                    <span className="tag tag--inline">
+                                      {deviceKindLabel(device.kind)}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="device-card__size">
+                                  {formatBytes(device.size_bytes)}
+                                </div>
+                              </header>
+                              <div className="device-card__badges">
+                                <DeviceProtection device={device} poolName={poolName} />
+                                {partitions.length > 0 ? (
+                                  <span className="tag">{partitions.length} 个分区</span>
+                                ) : null}
+                                {device.filesystem ? (
+                                  <span className="tag">{device.filesystem}</span>
+                                ) : null}
+                              </div>
+                              <div
+                                className="device-card__stable mono"
+                                title="稳定标识"
+                              >
+                                {stable}
+                              </div>
+                              {reason ? (
+                                <p className="device-card__reason" title={reason}>
+                                  {reason}
+                                </p>
+                              ) : null}
+                              {group.key === "filesystem" ? (
+                                <footer className="device-card__actions">
+                                  <button
+                                    type="button"
+                                    className="button button--outline button--sm"
+                                    onClick={() => openWipe(device, "signatures")}
+                                    disabled={wipeBusy}
+                                    title="只擦除文件系统 / 分区表签名"
+                                  >
+                                    擦除签名
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button--danger button--sm"
+                                    onClick={() => openWipe(device, "full_zero")}
+                                    disabled={wipeBusy}
+                                    title="整盘写零（需要输入稳定标识并重新认证）"
+                                  >
+                                    完全清零
+                                  </button>
+                                </footer>
+                              ) : null}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
                 </div>
               </details>
             ) : null}
