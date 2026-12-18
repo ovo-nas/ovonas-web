@@ -51,7 +51,7 @@ import {
   pinnedFolderKey,
   usePinnedFolders,
 } from "../lib/pinned";
-import { filesHash } from "../routes";
+import { filesHash, storageHash } from "../routes";
 
 interface FilesPageProps {
   poolId: string | null;
@@ -1540,7 +1540,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               <ErrorPanel
                 error={listingQuery.error}
                 title="无法读取目录"
-                hint="检查该用户是否有池访问权限，以及路径是否越界。"
+                hint={
+                  <>
+                    请确认存储池已挂载；未挂载时请到{" "}
+                    <a className="text-link" href={storageHash(poolId)}>
+                      存储池详情
+                    </a>{" "}
+                    挂载后再刷新。
+                  </>
+                }
                 onRetry={() => void listingQuery.refetch()}
               />
             ) : entries.length === 0 ? (
