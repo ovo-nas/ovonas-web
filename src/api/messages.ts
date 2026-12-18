@@ -11,7 +11,7 @@ const CODE_MESSAGES: Record<string, string> = {
   "auth.unauthenticated": "用户名或密码不正确",
   "auth.forbidden": "当前账号无权执行该操作",
   "auth.reauth_required": "该操作需要重新验证密码",
-  "auth.reauth_failed": "密码验证失败",
+  "auth.reauth_failed": "密码不正确，请输入当前登录账号自己的密码",
   "auth.account_locked": "登录失败次数过多，账号已临时锁定，请稍后再试",
   "auth.csrf_invalid": "会话校验失败，请刷新页面后重新登录",
 
