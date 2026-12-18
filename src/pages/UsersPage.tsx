@@ -757,7 +757,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
           <p className="modal-hint muted">
             {editingUser
-              ? "修改用户名、宿主 UID/GID 需要重新认证；修改密码、角色或禁用状态会吊销该用户的现有会话。"
+              ? "修改用户名、宿主 UID/GID 需要重新认证；修改密码会统一更新 Web、SMB 与二次认证密码，并吊销该用户现有会话。"
               : "宿主机 UID/GID 需对应已有用户；身份映射变更会绑定本次重新认证票据。"}
           </p>
         </form>
