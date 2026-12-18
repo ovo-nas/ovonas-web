@@ -408,6 +408,8 @@ export interface NasUser {
   host_uid?: number | null;
   host_gid?: number | null;
   disabled: boolean;
+  /** 首次安装创建的受保护超级管理员：不可禁用、删除或降级。 */
+  is_super_admin: boolean;
   created_at: string;
   updated_at: string;
   /** 仅单用户详情返回：删除所需的票据参数。 */

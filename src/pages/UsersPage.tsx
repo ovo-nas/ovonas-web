@@ -472,6 +472,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     </td>
                     <td>
                       <span className="tag">{formatRole(user.role)}</span>
+                      {user.is_super_admin ? (
+                        <div className="cell-sub">超级管理员 · 受保护</div>
+                      ) : null}
                     </td>
                     <td className="mono">
                       {user.host_uid ?? "—"} / {user.host_gid ?? "—"}
@@ -497,8 +500,13 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       <button
                         type="button"
                         className="icon-button icon-button--sm"
-                        title="删除用户（需要重新认证）"
+                        title={
+                          user.is_super_admin
+                            ? "超级管理员不可删除"
+                            : "删除用户（需要重新认证）"
+                        }
                         aria-label={`删除用户 ${user.username}`}
+                        disabled={Boolean(user.is_super_admin)}
                         onClick={() => setDeleteUserTarget(user)}
                       >
                         <Icon name="trash" size={15} />
@@ -657,6 +665,11 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
               />
             </label>
           </div>
+          {editingUser?.is_super_admin ? (
+            <p className="modal-hint muted">
+              此账号是首次安装创建的受保护超级管理员：不可删除、禁用或降级，仅可修改昵称、密码等资料。
+            </p>
+          ) : null}
           <div className="field-row">
             <label className="field">
               <span>{editingUser ? "新密码（留空不修改）" : "初始密码"}</span>
@@ -675,11 +688,16 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <input
                   type="checkbox"
                   checked={userForm.disabled}
+                  disabled={Boolean(editingUser.is_super_admin)}
                   onChange={(event) =>
                     setUserForm((form) => ({ ...form, disabled: event.target.checked }))
                   }
                 />
-                <span>禁用该用户（禁止登录）</span>
+                <span>
+                  {editingUser.is_super_admin
+                    ? "超级管理员不可禁用"
+                    : "禁用该用户（禁止登录）"}
+                </span>
               </label>
             ) : null}
           </div>
@@ -688,6 +706,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
             <Select
               value={userForm.role}
               options={ROLE_OPTIONS}
+              disabled={Boolean(editingUser?.is_super_admin)}
               onChange={(next) => setUserForm((form) => ({ ...form, role: next as Role }))}
               ariaLabel="角色"
             />
