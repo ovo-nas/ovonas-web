@@ -624,9 +624,11 @@ export interface SetupAdminRequest {
   username: string;
   display_name?: string;
   password: string;
-  /** 宿主机 UID/GID；用于 Helper 的文件权限映射，默认 1000。 */
+  /** 宿主机 UID/GID；留空自动分配并创建 Linux 账号。 */
   host_uid?: number;
   host_gid?: number;
+  /** 宿主机 /var/lib/ovonas/setup-token（root 0600）内容。 */
+  setup_token: string;
 }
 
 /* ------------------------------------------------------------------ *

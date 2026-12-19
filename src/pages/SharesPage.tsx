@@ -64,7 +64,7 @@ function emptyForm(poolId = ""): ShareFormState {
     guestOk: false,
     enabled: true,
     comment: "",
-    nfsClients: "*",
+    nfsClients: "",
     allowedUsers: [],
     allowedGroups: [],
   };
@@ -139,6 +139,18 @@ export function SharesPage() {
     }
     if (form.protocol === "nfs" && !form.nfsClients.trim()) {
       setFormError({ code: "request.validation_failed", message: "请填写 NFS 客户端地址或 CIDR" });
+      return;
+    }
+    if (
+      form.protocol === "smb" &&
+      !form.guestOk &&
+      form.allowedUsers.length === 0 &&
+      form.allowedGroups.length === 0
+    ) {
+      setFormError({
+        code: "request.validation_failed",
+        message: "请选择允许的用户/用户组，或明确勾选允许 guest",
+      });
       return;
     }
     setCreating(true);
@@ -460,7 +472,7 @@ export function SharesPage() {
                 placeholder="192.168.1.0/24 10.0.0.5"
                 autoComplete="off"
               />
-              <span className="muted">默认 `*` 会允许任意客户端，建议改为内网网段。</span>
+              <span className="muted">必须填写明确的 IP/CIDR（不支持 `*`）；NFS AUTH_SYS 不能按用户/组过滤，请保持允许用户和组为空。</span>
             </label>
           ) : null}
 
@@ -511,7 +523,7 @@ export function SharesPage() {
 
           <div className="field-row">
             <div className="field">
-              <span>允许的用户（不选表示全部）</span>
+              <span>允许的用户（不选需允许 guest，否则无人可访问）</span>
               <div className="checkbox-list">
                 {users.length === 0 ? <span className="muted">暂无用户</span> : null}
                 {users.map((user) => (
@@ -534,7 +546,7 @@ export function SharesPage() {
               </div>
             </div>
             <div className="field">
-              <span>允许的用户组（不选表示全部）</span>
+              <span>允许的用户组（不选需允许 guest，否则无人可访问）</span>
               <div className="checkbox-list">
                 {groups.length === 0 ? <span className="muted">暂无用户组</span> : null}
                 {groups.map((group) => (

@@ -24,6 +24,16 @@ import { useTaskTips } from "../components/TaskTipsProvider";
 import { formatDateTime } from "../lib/format";
 import { navigate, storeHash } from "../routes";
 
+function safeExternalUrl(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 interface StorePageProps {
   appId: string | null;
 }
@@ -386,18 +396,18 @@ export function StorePage({ appId }: StorePageProps) {
             </dl>
 
             <div className="link-row">
-              {selected.metadata?.website ? (
-                <a className="text-link" href={selected.metadata.website} target="_blank" rel="noreferrer">
+              {safeExternalUrl(selected.metadata?.website) ? (
+                <a className="text-link" href={safeExternalUrl(selected.metadata?.website)} target="_blank" rel="noreferrer">
                   <Icon name="external" size={14} /> 官网
                 </a>
               ) : null}
-              {selected.metadata?.documentation ? (
-                <a className="text-link" href={selected.metadata.documentation} target="_blank" rel="noreferrer">
+              {safeExternalUrl(selected.metadata?.documentation) ? (
+                <a className="text-link" href={safeExternalUrl(selected.metadata?.documentation)} target="_blank" rel="noreferrer">
                   <Icon name="external" size={14} /> 文档
                 </a>
               ) : null}
-              {selected.metadata?.repository ? (
-                <a className="text-link" href={selected.metadata.repository} target="_blank" rel="noreferrer">
+              {safeExternalUrl(selected.metadata?.repository) ? (
+                <a className="text-link" href={safeExternalUrl(selected.metadata?.repository)} target="_blank" rel="noreferrer">
                   <Icon name="external" size={14} /> 仓库
                 </a>
               ) : null}

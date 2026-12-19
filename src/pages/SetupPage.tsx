@@ -21,8 +21,9 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [hostUid, setHostUid] = useState("1000");
-  const [hostGid, setHostGid] = useState("1000");
+  const [setupToken, setSetupToken] = useState("");
+  const [hostUid, setHostUid] = useState("");
+  const [hostGid, setHostGid] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<SetupError | null>(null);
 
@@ -31,10 +32,15 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
     if (submitting) return;
 
     const name = username.trim();
-    const uid = Number(hostUid);
-    const gid = Number(hostGid);
+    const token = setupToken.trim();
+    const uidText = hostUid.trim();
+    const gidText = hostGid.trim();
     if (!name) {
       setError({ code: "request.validation_failed", message: "请输入管理员用户名" });
+      return;
+    }
+    if (!token) {
+      setError({ code: "request.validation_failed", message: "请输入宿主机初始化令牌" });
       return;
     }
     if (password.length < 8) {
@@ -45,13 +51,21 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
       setError({ code: "request.validation_failed", message: "两次输入的密码不一致" });
       return;
     }
-    if (!Number.isInteger(uid) || uid < 1000 || uid > 60000) {
-      setError({ code: "request.validation_failed", message: "宿主机 UID 必须在 1000–60000 之间" });
-      return;
-    }
-    if (!Number.isInteger(gid) || gid < 1000 || gid > 60000) {
-      setError({ code: "request.validation_failed", message: "宿主机 GID 必须在 1000–60000 之间" });
-      return;
+    let uid: number | undefined;
+    let gid: number | undefined;
+    if (uidText || gidText) {
+      const uidValue = Number(uidText);
+      const gidValue = Number(gidText);
+      if (!Number.isInteger(uidValue) || uidValue < 1000 || uidValue > 60000) {
+        setError({ code: "request.validation_failed", message: "宿主机 UID 必须在 1000–60000 之间" });
+        return;
+      }
+      if (!Number.isInteger(gidValue) || gidValue < 1000 || gidValue > 60000) {
+        setError({ code: "request.validation_failed", message: "宿主机 GID 必须在 1000–60000 之间" });
+        return;
+      }
+      uid = uidValue;
+      gid = gidValue;
     }
 
     setSubmitting(true);
@@ -63,6 +77,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
         password,
         host_uid: uid,
         host_gid: gid,
+        setup_token: token,
       });
       setPassword("");
       setConfirm("");
@@ -106,6 +121,20 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
             {error.detail ? <p className="muted">{error.detail}</p> : null}
           </div>
         ) : null}
+
+        <label className="field">
+          <span>初始化令牌</span>
+          <input
+            name="setup_token"
+            autoComplete="off"
+            value={setupToken}
+            onChange={(event) => setSetupToken(event.target.value)}
+            placeholder="宿主机 /var/lib/ovonas/setup-token 内容"
+          />
+          <span className="muted">
+            在宿主机执行 <code>sudo cat /var/lib/ovonas/setup-token</code> 获取；仅 root 可读。
+          </span>
+        </label>
 
         <label className="field">
           <span>管理员用户名</span>
@@ -155,7 +184,7 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
 
         <div className="auth__grid">
           <label className="field">
-            <span>宿主机 UID</span>
+            <span>宿主机 UID（可选）</span>
             <input
               name="host_uid"
               type="number"
@@ -163,10 +192,11 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               max={60000}
               value={hostUid}
               onChange={(event) => setHostUid(event.target.value)}
+              placeholder="留空自动分配"
             />
           </label>
           <label className="field">
-            <span>宿主机 GID</span>
+            <span>宿主机 GID（可选）</span>
             <input
               name="host_gid"
               type="number"
@@ -174,11 +204,12 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
               max={60000}
               value={hostGid}
               onChange={(event) => setHostGid(event.target.value)}
+              placeholder="留空自动分配"
             />
           </label>
         </div>
         <p className="auth__hint muted">
-          UID/GID 用于映射文件权限，通常填写 NAS 上已有用户（如 1000）；之后可在用户页调整。
+          UID/GID 留空会自动分配并创建同名 Linux 用户与主组；填写时两者需同时给出且未被占用。
         </p>
 
         <button type="submit" className="button button--solid button--block" disabled={submitting}>
