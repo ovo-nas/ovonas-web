@@ -793,7 +793,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           <p className="modal-hint muted">
             {editingUser
               ? "修改用户名会同步重命名 Linux 账号；修改 UID/GID 会同步调整 Linux 账号（不自动递归 chown 旧文件）；以上需要重新认证。修改密码会同步更新 Linux 账号密码（Web/WebDAV/FTP/SMB/二次认证统一）并吊销现有会话。"
-              : "宿主 UID/GID 会自动分配并显示在上方，同时创建同名 Linux 用户与用户组；若自动分配的值冲突或需要复用已有账号，可在创建后编辑调整。"}
+              : "宿主 UID/GID 会自动分配并显示在上方，同时创建同名 Linux 用户与用户组；已存在的同名 Linux 账号或已被占用的 UID/GID 会被拒绝，禁止通过创建用户接管宿主账号。"}
           </p>
         </form>
       </Modal>
