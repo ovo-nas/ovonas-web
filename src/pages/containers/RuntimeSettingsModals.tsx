@@ -97,7 +97,7 @@ export function MirrorsModal({ open, onClose, onSuccess }: ModalProps) {
         op: "runtime.settings",
         target: "runtime/preferences",
         actionLabel: "保存镜像加速源",
-        summary: <>加速源数量：{items.length}；按列表顺序优先尝试</>,
+        summary: <>自定义加速源 {items.length} 个；Docker Hub 官方默认源始终保留为回退</>,
         digest: { action: "mirrors" },
       });
       if (!authorized) return;
@@ -130,7 +130,7 @@ export function MirrorsModal({ open, onClose, onSuccess }: ModalProps) {
       }
     >
       <div className="stack">
-        <p className="muted">配置 Docker Hub 镜像加速地址（写入用户态 Podman 的 registries.conf）；可拖拽行或使用箭头调整优先级。</p>
+        <p className="muted">配置 Docker Hub 镜像加速地址（写入用户态 Podman 的 registries.conf）；官方 <code>docker.io</code> 默认源始终保留，所有加速源失败后自动回退。</p>
         <div className="mirror-add-row">
           <input
             className="input"
@@ -147,56 +147,78 @@ export function MirrorsModal({ open, onClose, onSuccess }: ModalProps) {
           <button type="button" className="button button--outline" onClick={add}>
             <Icon name="plus" size={15} /> 添加
           </button>
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={() => setItems([])}
+            disabled={items.length === 0}
+            title="移除全部自定义加速源，仅保留 Docker Hub 默认源"
+          >
+            恢复默认
+          </button>
         </div>
         <ModalError error={error} />
         {prefsQuery.isPending ? (
           <p className="muted">正在读取设置…</p>
-        ) : items.length === 0 ? (
-          <p className="muted">尚未配置加速源，Podman 将直接访问 Docker Hub。</p>
         ) : (
-          <div className="mirror-table">
-            <div className="mirror-row mirror-row--head">
-              <span>URL</span>
-              <span>备注</span>
-              <span />
-            </div>
-            {items.map((url, index) => (
-              <div
-                key={`${url}-${index}`}
-                className="mirror-row"
-                draggable
-                onDragStart={() => setDragIndex(index)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={() => {
-                  if (dragIndex !== null) {
-                    setItems((current) => {
-                      const next = [...current];
-                      const [moved] = next.splice(dragIndex, 1);
-                      if (moved !== undefined) next.splice(index, 0, moved);
-                      return next;
-                    });
-                    setDragIndex(null);
-                  }
-                }}
-              >
-                <span className="mono cell-wrap">{url}</span>
-                <span className="muted">{index === 0 ? "优先镜像" : "—"}</span>
-                <span className="mirror-actions">
-                  <button type="button" className="icon-button icon-button--sm" title="上移" disabled={index === 0} onClick={() => move(index, index - 1)}>
-                    ↑
-                  </button>
-                  <button type="button" className="icon-button icon-button--sm" title="下移" disabled={index === items.length - 1} onClick={() => move(index, index + 1)}>
-                    ↓
-                  </button>
-                  <button type="button" className="icon-button icon-button--sm" title="删除" onClick={() => setItems((current) => current.filter((_, idx) => idx !== index))}>
-                    <Icon name="trash" size={14} />
-                  </button>
+          <>
+            <div className="mirror-table">
+              <div className="mirror-row mirror-row--head">
+                <span>URL</span>
+                <span>备注</span>
+                <span />
+              </div>
+              {items.map((url, index) => (
+                <div
+                  key={`${url}-${index}`}
+                  className="mirror-row"
+                  draggable
+                  onDragStart={() => setDragIndex(index)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => {
+                    if (dragIndex !== null) {
+                      setItems((current) => {
+                        const next = [...current];
+                        const [moved] = next.splice(dragIndex, 1);
+                        if (moved !== undefined) next.splice(index, 0, moved);
+                        return next;
+                      });
+                      setDragIndex(null);
+                    }
+                  }}
+                >
+                  <span className="mono cell-wrap">{url}</span>
+                  <span className="muted">{index === 0 ? "优先镜像" : "备用镜像"}</span>
+                  <span className="mirror-actions">
+                    <button type="button" className="icon-button icon-button--sm" title="上移" disabled={index === 0} onClick={() => move(index, index - 1)}>
+                      ↑
+                    </button>
+                    <button type="button" className="icon-button icon-button--sm" title="下移" disabled={index === items.length - 1} onClick={() => move(index, index + 1)}>
+                      ↓
+                    </button>
+                    <button type="button" className="icon-button icon-button--sm" title="删除" onClick={() => setItems((current) => current.filter((_, idx) => idx !== index))}>
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </span>
+                </div>
+              ))}
+              <div className="mirror-row mirror-row--default">
+                <span className="mirror-default-url">
+                  <Icon name="lock" size={13} />
+                  <span className="mono">docker.io</span>
+                </span>
+                <span className="muted">官方默认源 · 始终回退</span>
+                <span className="mirror-default-tag">
+                  <span className="tag tag--ok">默认</span>
                 </span>
               </div>
-            ))}
-          </div>
+            </div>
+            {items.length === 0 ? (
+              <p className="muted">未添加自定义加速源；将直接使用 Docker Hub 官方默认源。</p>
+            ) : null}
+          </>
         )}
-        <p className="muted">可拖拽调整顺序，提高加速源的优先级。</p>
+        <p className="muted">可拖拽调整顺序，提高加速源的优先级；默认源不可删除。</p>
       </div>
     </Modal>
   );

@@ -4115,7 +4115,7 @@ body.marquee-selecting {
 }
 .mirror-row {
   display: grid;
-  grid-template-columns: 1fr 130px 112px;
+  grid-template-columns: minmax(0, 1fr) 184px 108px;
   gap: 10px;
   align-items: center;
   padding: 10px 12px;
@@ -4564,5 +4564,28 @@ body.marquee-selecting {
   margin-top: 2px;
 }
 .runtime-service-card .service-footer {
+  justify-content: flex-end;
+}
+
+.mirror-row--default {
+  cursor: default;
+  background: var(--bg);
+}
+.mirror-default-url {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+}
+.mirror-default-url svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.mirror-row--default .muted {
+  font-size: 11.5px;
+}
+.mirror-default-tag {
+  display: flex;
   justify-content: flex-end;
 }

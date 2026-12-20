@@ -74,7 +74,7 @@ export function RegistryTab() {
         <div className="card__head card__head--wrap">
           <div>
             <h2 className="card__title">镜像仓库</h2>
-            <p className="card__hint">Docker Hub 公共镜像搜索；下载会通过当前用户态 Podman 拉取。</p>
+            <p className="card__hint">Docker Hub 公共镜像搜索（官方默认源 + 已配置加速源）；下载会通过当前用户态 Podman 拉取。</p>
           </div>
           <div className="toolbar">
             <div className="search-field">
