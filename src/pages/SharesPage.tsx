@@ -133,8 +133,11 @@ export function SharesPage() {
       setFormError({ code: "request.validation_failed", message: "请先选择存储池" });
       return;
     }
-    if (name.length < 2) {
-      setFormError({ code: "request.validation_failed", message: "共享名至少需要 2 个字符" });
+    if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(name)) {
+      setFormError({
+        code: "request.validation_failed",
+        message: "共享名必须以小写字母或数字开头，仅允许小写字母、数字、下划线和连字符，长度 2–32 个字符（不支持中文或空格）",
+      });
       return;
     }
     if (form.protocol === "nfs" && !form.nfsClients.trim()) {
@@ -412,7 +415,7 @@ export function SharesPage() {
               placeholder="media"
               autoComplete="off"
             />
-            <span className="muted">2–32 个字符，小写字母/数字开头，可含 `_`、`-`。</span>
+            <span className="muted">2–32 个字符，小写字母/数字开头，可含 `_`、`-`；不支持中文和空格（中文路径可写在下方「池内路径」）。</span>
           </label>
 
           <div className="field-row">

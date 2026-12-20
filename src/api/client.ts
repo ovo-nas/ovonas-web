@@ -279,7 +279,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   const contentType = response.headers.get("content-type") ?? "";
-  const isJson = contentType.includes("application/json");
+  // RFC 9457 错误体是 application/problem+json，同样需要按 JSON 解析，
+  // 否则后端返回的稳定机器码、说明与 detail 会被通用 "http.400" 覆盖。
+  const isJson =
+    contentType.includes("application/json") ||
+    contentType.includes("application/problem+json");
 
   if (!response.ok) {
     const problem = isJson ? await readProblem(response) : null;
