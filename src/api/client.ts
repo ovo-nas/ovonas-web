@@ -23,6 +23,17 @@ import {
   type RuntimeContainerAction,
   type RuntimeImageInfo,
   type ImageRemoveOutcome,
+  type CreateContainerRequest,
+  type RuntimeContainerCreated,
+  type ImagePullOutcome,
+  type ComposeAction,
+  type ComposeProject,
+  type ComposeOutcome,
+  type RuntimeNetwork,
+  type NetworkOutcome,
+  type RuntimePreferences,
+  type RuntimeProxyInput,
+  type RegistrySearchResult,
   type CreateGroupRequest,
   type CreatePoolRequest,
   type CreateShareRequest,
@@ -187,6 +198,8 @@ interface RequestOptions {
   headers?: Record<string, string>;
   /** 跳过 401 广播（登录/会话探测自身使用）。 */
   silentUnauthorized?: boolean;
+  /** 覆盖默认 15 秒请求超时（拉取镜像、创建容器、Compose 等长操作）。 */
+  timeoutMs?: number;
 }
 
 function isProblem(value: unknown): value is Problem {
@@ -236,7 +249,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (ticket) headers.set("X-Ovonas-Ticket", ticket.token);
   }
 
-  const signal = options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = options.signal ?? AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const url = apiPath(path);
 
   let response: Response;
@@ -854,6 +867,96 @@ export async function listImages(signal?: AbortSignal): Promise<RuntimeImageInfo
 /** 删除当前用户态的镜像（调用前必须持有 image.remove 一次性票据）。 */
 export function removeImage(id: string): Promise<ImageRemoveOutcome> {
   return request<ImageRemoveOutcome>(ENDPOINTS.runtimeImageRemove(id), { method: "POST" });
+}
+
+const LONG_OPERATION_TIMEOUT = 900_000;
+
+export function createContainer(payload: CreateContainerRequest): Promise<RuntimeContainerCreated> {
+  return request<RuntimeContainerCreated>(ENDPOINTS.runtimeContainerCreate, {
+    method: "POST",
+    body: payload,
+    timeoutMs: LONG_OPERATION_TIMEOUT,
+  });
+}
+
+export function pullImage(image: string): Promise<ImagePullOutcome> {
+  return request<ImagePullOutcome>(ENDPOINTS.runtimeImagePull, {
+    method: "POST",
+    body: { image },
+    timeoutMs: LONG_OPERATION_TIMEOUT,
+  });
+}
+
+export async function listComposeProjects(signal?: AbortSignal): Promise<ComposeProject[]> {
+  const result = await request<unknown>(ENDPOINTS.runtimeCompose, { signal, timeoutMs: 60_000 });
+  return itemsFrom<ComposeProject>(result, ["items", "projects"]);
+}
+
+export function composeAction(
+  project: string,
+  action: ComposeAction,
+  compose?: string,
+): Promise<ComposeOutcome> {
+  return request<ComposeOutcome>(ENDPOINTS.runtimeComposeAction(project, action), {
+    method: "POST",
+    body: compose !== undefined ? { compose } : {},
+    timeoutMs: LONG_OPERATION_TIMEOUT,
+  });
+}
+
+export async function listNetworks(signal?: AbortSignal): Promise<RuntimeNetwork[]> {
+  const result = await request<unknown>(ENDPOINTS.runtimeNetworks, { signal });
+  return itemsFrom<RuntimeNetwork>(result, ["items", "networks"]);
+}
+
+export function createNetwork(name: string): Promise<NetworkOutcome> {
+  return request<NetworkOutcome>(ENDPOINTS.runtimeNetworks, {
+    method: "POST",
+    body: { name },
+  });
+}
+
+export function removeNetwork(name: string): Promise<NetworkOutcome> {
+  return request<NetworkOutcome>(ENDPOINTS.runtimeNetwork(name), { method: "DELETE" });
+}
+
+export function getRuntimePreferences(signal?: AbortSignal): Promise<RuntimePreferences> {
+  return request<RuntimePreferences>(ENDPOINTS.runtimePreferences, { signal });
+}
+
+export function setRuntimeMirrors(mirrors: string[]): Promise<RuntimePreferences> {
+  return request<RuntimePreferences>(ENDPOINTS.runtimePreferencesMirrors, {
+    method: "PUT",
+    body: { mirrors },
+  });
+}
+
+export function setRuntimeProxy(proxy: RuntimeProxyInput): Promise<RuntimePreferences> {
+  return request<RuntimePreferences>(ENDPOINTS.runtimePreferencesProxy, {
+    method: "PUT",
+    body: { proxy },
+  });
+}
+
+export function setRuntimeService(payload: {
+  service_enabled: boolean;
+  auto_start: boolean;
+}): Promise<RuntimePreferences> {
+  return request<RuntimePreferences>(ENDPOINTS.runtimePreferencesService, {
+    method: "PUT",
+    body: payload,
+    timeoutMs: 90_000,
+  });
+}
+
+export function searchRegistry(
+  query: { q?: string; page?: number; page_size?: number },
+  signal?: AbortSignal,
+): Promise<RegistrySearchResult> {
+  return request<RegistrySearchResult>(ENDPOINTS.runtimeRegistrySearch(query), {
+    signal,
+    timeoutMs: 20_000,
+  });
 }
 
 export function installRuntime(payload: RuntimeInstallRequest): Promise<TaskReference> {

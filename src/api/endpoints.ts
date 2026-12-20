@@ -332,6 +332,14 @@ export interface RuntimeStatus {
 }
 
 /** `GET /api/v1/runtime/containers`。 */
+export interface ContainerStats {
+  cpu_percent: number;
+  memory_bytes: number;
+  memory_limit_bytes: number;
+  net_rx_bytes: number;
+  net_tx_bytes: number;
+}
+
 export interface ContainerInfo {
   id: string;
   name: string;
@@ -341,9 +349,98 @@ export interface ContainerInfo {
   status?: string | null;
   ports?: string[] | null;
   app_id?: string | null;
-  /** 带 `ovonas.managed=true` 标签，允许启停/删除。 */
+  /** 带 `ovonas.managed=true` 标签的 ovoNAS 托管容器。 */
   managed?: boolean;
+  project?: string | null;
+  service?: string | null;
+  image_id?: string | null;
+  autostart?: boolean;
+  stats?: ContainerStats | null;
   created_at?: string | null;
+}
+
+export interface CreateContainerRequest {
+  name: string;
+  image: string;
+  ports: string[];
+  env: string[];
+  volumes: string[];
+  command: string[];
+  restart: string;
+  autostart: boolean;
+}
+
+export interface RuntimeContainerCreated {
+  id: string;
+  name: string;
+  message?: string | null;
+}
+
+export interface ImagePullOutcome {
+  image: string;
+  message?: string | null;
+}
+
+export type ComposeAction = "up" | "start" | "stop" | "restart" | "down" | "remove";
+export interface ComposeProject {
+  name: string;
+  status: string;
+  containers_total: number;
+  containers_running: number;
+  created_at?: string | null;
+}
+export interface ComposeOutcome {
+  project: string;
+  action: ComposeAction;
+  message?: string | null;
+}
+
+export interface RuntimeNetwork {
+  id: string;
+  name: string;
+  driver: string;
+  subnets: string[];
+}
+export interface NetworkOutcome {
+  name: string;
+  action: "create" | "remove";
+  message?: string | null;
+}
+
+export interface RuntimeProxyView {
+  enabled: boolean;
+  server: string;
+  username: string;
+  has_password: boolean;
+  no_proxy: string[];
+}
+export interface RuntimeProxyInput {
+  enabled: boolean;
+  server: string;
+  username: string;
+  password?: string;
+  no_proxy: string[];
+}
+export interface RuntimePreferences {
+  mirrors: string[];
+  proxy: RuntimeProxyView;
+  service_enabled: boolean;
+  auto_start: boolean;
+}
+
+export interface RegistryImage {
+  name: string;
+  description: string;
+  pull_count: number;
+  star_count: number;
+  official: boolean;
+  pull_ref: string;
+}
+export interface RegistrySearchResult {
+  total: number;
+  page: number;
+  page_size: number;
+  items: RegistryImage[];
 }
 
 export type RuntimeContainerAction = "start" | "stop" | "restart" | "remove";
@@ -580,7 +677,12 @@ export type ReauthOperation =
   | "container.stop"
   | "container.restart"
   | "container.remove"
+  | "container.create"
   | "image.remove"
+  | "image.pull"
+  | "compose.manage"
+  | "network.manage"
+  | "runtime.settings"
   | "config.restore"
   | "file.delete"
   | "file.purge"
@@ -747,10 +849,29 @@ export const ENDPOINTS = {
   runtimeInstall: "/runtime/install",
   runtimeContainers: "/runtime/containers",
   runtimeContainerLogs: (id: string) => `/runtime/containers/${enc(id)}/logs`,
+  runtimeContainerCreate: "/runtime/containers",
   runtimeContainerAction: (id: string, action: RuntimeContainerAction) =>
     `/runtime/containers/${enc(id)}/${action}`,
   runtimeImages: "/runtime/images",
+  runtimeImagePull: "/runtime/images/pull",
   runtimeImageRemove: (id: string) => `/runtime/images/${enc(id)}/remove`,
+  runtimeCompose: "/runtime/compose",
+  runtimeComposeAction: (project: string, action: ComposeAction) =>
+    `/runtime/compose/${enc(project)}/${enc(action)}`,
+  runtimeNetworks: "/runtime/networks",
+  runtimeNetwork: (name: string) => `/runtime/networks/${enc(name)}`,
+  runtimePreferences: "/runtime/preferences",
+  runtimePreferencesMirrors: "/runtime/preferences/mirrors",
+  runtimePreferencesProxy: "/runtime/preferences/proxy",
+  runtimePreferencesService: "/runtime/preferences/service",
+  runtimeRegistrySearch: (query: { q?: string; page?: number; page_size?: number }) => {
+    const params = new URLSearchParams();
+    if (query.q) params.set("q", query.q);
+    if (query.page) params.set("page", String(query.page));
+    if (query.page_size) params.set("page_size", String(query.page_size));
+    const text = params.toString();
+    return `/runtime/registry/search${text ? `?${text}` : ""}`;
+  },
 
   /* 应用 */
   apps: "/apps",

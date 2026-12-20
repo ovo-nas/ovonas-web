@@ -45,7 +45,7 @@ function renderPage(route: AppRoute, user: SessionUser) {
     case "shares":
       return <SharesPage />;
     case "containers":
-      return <ContainersPage user={user} />;
+      return <ContainersPage user={user} tab={route.tab} />;
     case "store":
       return <StorePage appId={route.appId} />;
     case "settings":

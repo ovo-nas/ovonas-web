@@ -4,6 +4,8 @@ export type IconName =
   | "home"
   | "files"
   | "containers"
+  | "image"
+  | "network"
   | "store"
   | "storage"
   | "users"
@@ -61,6 +63,21 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M5 8h14l-1 12H6z" />
       <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <circle cx="9" cy="9.5" r="1.5" />
+      <path d="m4.5 17 5-4.5 3.5 3 2.5-2 4 3.5" />
+    </>
+  ),
+  network: (
+    <>
+      <circle cx="12" cy="5" r="2" />
+      <circle cx="5" cy="18" r="2" />
+      <circle cx="19" cy="18" r="2" />
+      <path d="M12 7v4M12 11 6 16M12 11l6 5" />
     </>
   ),
   storage: (

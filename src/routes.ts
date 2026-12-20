@@ -49,6 +49,27 @@ export const PAGE_TITLES: Record<PageKey, string> = {
 
 export type SettingsSection = "about" | "logs" | "users" | "storage";
 
+export type ContainerTab =
+  | "overview"
+  | "containers"
+  | "compose"
+  | "images"
+  | "registry"
+  | "networks";
+
+export const CONTAINER_TABS: ContainerTab[] = [
+  "overview",
+  "containers",
+  "compose",
+  "images",
+  "registry",
+  "networks",
+];
+
+export function containersHash(tab: ContainerTab = "overview"): string {
+  return `#/containers/${tab}`;
+}
+
 /* ------------------------------------------------------------------ *
  * 路由
  *
@@ -71,7 +92,7 @@ export type AppRoute =
   | { name: "files"; poolId: string | null; path: string }
   | { name: "recycle" }
   | { name: "shares" }
-  | { name: "containers" }
+  | { name: "containers"; tab: ContainerTab }
   | { name: "store"; appId: string | null }
   | {
       name: "settings";
@@ -136,8 +157,11 @@ export function parseRoute(hash: string): AppRoute {
     case "shares":
       return { name: "shares" };
     case "containers":
-    case "docker": // 兼容旧书签：#/docker → #/containers
-      return { name: "containers" };
+    case "docker": { // 兼容旧书签：#/docker → #/containers/overview
+      const candidate = segments[1] as ContainerTab | undefined;
+      const tab = candidate && CONTAINER_TABS.includes(candidate) ? candidate : "overview";
+      return { name: "containers", tab };
+    }
     case "store":
       return { name: "store", appId: segments[1] ?? null };
     case "storage": {
