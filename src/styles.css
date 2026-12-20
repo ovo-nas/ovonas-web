@@ -4236,3 +4236,135 @@ body.marquee-selecting {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* 容器管理表单与工具栏修正 */
+.containers-body .card {
+  padding: 16px 18px;
+}
+.containers-body .card__head {
+  margin-bottom: 14px;
+}
+.containers-body .card__head--wrap {
+  align-items: center;
+}
+.containers-body .card__head > div:first-child {
+  min-width: 0;
+}
+.containers-body .card__head > .toolbar {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.containers-body .toolbar .search-field {
+  flex: 0 1 260px;
+  width: 260px;
+  max-width: 260px;
+  height: 36px;
+}
+.containers-body .toolbar .search-field .input {
+  height: 32px;
+}
+.containers-body .toolbar .icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.containers-body .state-panel {
+  background: var(--bg);
+}
+.field textarea {
+  height: auto;
+  line-height: 1.55;
+}
+.field input.mono,
+.field textarea.mono {
+  font-family: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.modal .field > span,
+.modal .field .field__head > span {
+  color: var(--ink);
+  opacity: 0.78;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.modal .field input,
+.modal .field textarea,
+.modal .field select {
+  font-size: 13px;
+}
+.modal .field select {
+  height: 36px;
+}
+.modal .field input:focus,
+.modal .field textarea:focus,
+.modal .field select:focus {
+  border-color: color-mix(in srgb, var(--ink) 55%, var(--line-strong));
+}
+.field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.field__help {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.link-button:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.link-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.compose-form .field {
+  gap: 6px;
+}
+.field textarea.compose-editor {
+  background: var(--bg);
+  min-height: 250px;
+  tab-size: 2;
+}
+.compose-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.compose-hint svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+@media (max-width: 900px) {
+  .containers-body .card__head--wrap {
+    align-items: flex-start;
+  }
+  .containers-body .card__head > .toolbar {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .containers-body .toolbar .search-field {
+    flex: 1 1 180px;
+    width: auto;
+    max-width: none;
+  }
+}

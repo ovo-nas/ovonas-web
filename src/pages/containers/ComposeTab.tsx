@@ -88,6 +88,13 @@ export function ComposeTab({ user }: Props) {
     }
   };
 
+  const openCreate = () => {
+    setProjectName("");
+    setComposeText(DEFAULT_COMPOSE);
+    setModalError(null);
+    setCreateOpen(true);
+  };
+
   const createProject = async () => {
     const name = projectName.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(name)) {
@@ -126,12 +133,7 @@ export function ComposeTab({ user }: Props) {
             <button
               type="button"
               className="button button--solid"
-              onClick={() => {
-                setProjectName("");
-                setComposeText(DEFAULT_COMPOSE);
-                setModalError(null);
-                setCreateOpen(true);
-              }}
+              onClick={openCreate}
               disabled={!canManage}
             >
               <Icon name="plus" size={15} /> 新增项目
@@ -143,7 +145,16 @@ export function ComposeTab({ user }: Props) {
         ) : projectsQuery.isError ? (
           <ErrorPanel error={projectsQuery.error} title="无法读取 Compose 项目" onRetry={() => void projectsQuery.refetch()} />
         ) : projects.length === 0 ? (
-          <EmptyPanel icon="layers" title="暂无 Compose 项目" description="点击「新增项目」粘贴 Compose 配置并启动。" />
+          <EmptyPanel
+            icon="layers"
+            title="暂无 Compose 项目"
+            description="粘贴或编写 compose.yaml，在当前用户态目录中创建项目并一键启动。"
+            action={
+              <button type="button" className="button button--solid" onClick={openCreate} disabled={!canManage}>
+                <Icon name="plus" size={15} /> 新建第一个项目
+              </button>
+            }
+          />
         ) : filtered.length === 0 ? (
           <EmptyPanel icon="search" title="没有匹配的项目" description={`没有包含「${search}」的项目。`} />
         ) : (
@@ -197,6 +208,7 @@ export function ComposeTab({ user }: Props) {
         open={createOpen}
         onClose={busy ? () => undefined : () => setCreateOpen(false)}
         title="新增 Compose 项目"
+        subtitle="写入用户态项目目录，并通过 podman-compose 启动"
         size="lg"
         footer={
           <>
@@ -207,16 +219,38 @@ export function ComposeTab({ user }: Props) {
           </>
         }
       >
-        <div className="stack">
+        <div className="stack compose-form">
           <label className="field">
-            <span>项目名（小写字母/数字/_-）</span>
-            <input className="input mono" value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="my-app" maxLength={32} />
+            <span>项目名</span>
+            <input
+              className="input mono"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="my-app"
+              maxLength={32}
+              autoComplete="off"
+            />
+            <small className="field__help">小写字母或数字开头，仅允许小写字母、数字、下划线和连字符，最长 32 个字符。</small>
           </label>
-          <label className="field">
-            <span>compose.yaml</span>
-            <textarea className="input mono" rows={14} value={composeText} onChange={(e) => setComposeText(e.target.value)} spellCheck={false} />
-          </label>
-          <p className="muted">当前以当前用户的 rootless Podman 执行；容器端口建议使用 ≥1024，宿主机路径挂载仍受用户权限限制。</p>
+          <div className="field">
+            <div className="field__head">
+              <span>compose.yaml</span>
+              <button type="button" className="link-button" onClick={() => setComposeText(DEFAULT_COMPOSE)} disabled={busy !== null}>
+                恢复示例
+              </button>
+            </div>
+            <textarea
+              className="input mono compose-editor"
+              rows={14}
+              value={composeText}
+              onChange={(e) => setComposeText(e.target.value)}
+              spellCheck={false}
+            />
+          </div>
+          <p className="compose-hint">
+            <Icon name="info" size={14} />
+            <span>以当前用户的 rootless Podman 执行；容器端口建议使用 ≥1024，宿主机路径挂载仍受用户权限限制。</span>
+          </p>
           {modalError ? <div className="alert alert--error" role="alert">{modalError}</div> : null}
         </div>
       </Modal>
