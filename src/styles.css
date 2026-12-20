@@ -4589,3 +4589,7 @@ body.marquee-selecting {
   display: flex;
   justify-content: flex-end;
 }
+
+.share-edit-delete {
+  margin-right: auto;
+}

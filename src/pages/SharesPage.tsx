@@ -70,6 +70,22 @@ function emptyForm(poolId = ""): ShareFormState {
   };
 }
 
+function formFromShare(share: Share): ShareFormState {
+  return {
+    name: share.name,
+    protocol: share.protocol,
+    poolId: share.pool_id,
+    path: share.path,
+    readOnly: share.read_only,
+    guestOk: share.guest_ok,
+    enabled: share.enabled,
+    comment: share.comment ?? "",
+    nfsClients: share.nfs_clients,
+    allowedUsers: share.allowed_users,
+    allowedGroups: share.allowed_groups,
+  };
+}
+
 interface FormError {
   code: string;
   message: string;
@@ -90,7 +106,7 @@ export function SharesPage() {
   const [form, setForm] = useState<ShareFormState>(() => emptyForm());
   const [formError, setFormError] = useState<FormError | null>(null);
   const [creating, setCreating] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<Share | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Share | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -121,12 +137,27 @@ export function SharesPage() {
   const poolName = (id: string) => pools.find((pool) => pool.id === id)?.name ?? id.slice(0, 8);
 
   function openCreate() {
+    setEditTarget(null);
     setForm(emptyForm(pools[0]?.id ?? ""));
     setFormError(null);
     setOpen(true);
   }
 
-  async function handleCreate() {
+  function openEdit(share: Share) {
+    setEditTarget(share);
+    setForm(formFromShare(share));
+    setFormError(null);
+    setOpen(true);
+  }
+
+  function closeModal() {
+    if (creating) return;
+    setOpen(false);
+    setEditTarget(null);
+    setFormError(null);
+  }
+
+  async function handleSubmit() {
     if (creating) return;
     const name = form.name.trim();
     if (!form.poolId) {
@@ -159,42 +190,42 @@ export function SharesPage() {
     setCreating(true);
     setFormError(null);
     try {
-      await createShare({
-        name,
-        protocol: form.protocol,
-        pool_id: form.poolId,
-        path: form.path.trim().replace(/^\/+/, ""),
-        read_only: form.readOnly,
-        guest_ok: form.guestOk,
-        enabled: form.enabled,
-        comment: form.comment.trim() || undefined,
-        nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
-        allowed_users: form.allowedUsers,
-        allowed_groups: form.allowedGroups,
-      });
+      if (editTarget) {
+        await updateShare(editTarget.id, {
+          name,
+          path: form.path.trim().replace(/^\/+/, ""),
+          read_only: form.readOnly,
+          guest_ok: form.guestOk,
+          enabled: form.enabled,
+          comment: form.comment.trim(),
+          nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
+          allowed_users: form.allowedUsers,
+          allowed_groups: form.allowedGroups,
+        });
+        setNotice({ tone: "ok", title: "共享已更新", message: `已保存 ${name} 的配置，协议服务已重新应用。` });
+      } else {
+        await createShare({
+          name,
+          protocol: form.protocol,
+          pool_id: form.poolId,
+          path: form.path.trim().replace(/^\/+/, ""),
+          read_only: form.readOnly,
+          guest_ok: form.guestOk,
+          enabled: form.enabled,
+          comment: form.comment.trim() || undefined,
+          nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
+          allowed_users: form.allowedUsers,
+          allowed_groups: form.allowedGroups,
+        });
+        setNotice({ tone: "ok", title: "共享已创建", message: "协议服务会在保存后自动应用配置。" });
+      }
       setOpen(false);
-      setNotice({ tone: "ok", title: "共享已创建", message: "协议服务会在保存后自动应用配置。" });
+      setEditTarget(null);
       await sharesQuery.refetch();
     } catch (caught) {
       setFormError(errorFrom(caught));
     } finally {
       setCreating(false);
-    }
-  }
-
-  async function toggle(share: Share, patch: { enabled?: boolean; read_only?: boolean }) {
-    if (busyId) return;
-    setBusyId(share.id);
-    setNotice(null);
-    try {
-      await updateShare(share.id, patch);
-      await sharesQuery.refetch();
-      setNotice({ tone: "ok", title: "共享已更新", message: `已保存 ${share.name} 的配置。` });
-    } catch (caught) {
-      const error = errorFrom(caught);
-      setNotice({ tone: "error", title: error.message, message: error.detail ?? error.code });
-    } finally {
-      setBusyId(null);
     }
   }
 
@@ -328,34 +359,13 @@ export function SharesPage() {
                       )}
                     </td>
                     <td className="actions-col">
-                      <div className="button-row">
-                        <button
-                          type="button"
-                          className="icon-button icon-button--sm"
-                          title={share.enabled ? "停用" : "启用"}
-                          disabled={busyId === share.id}
-                          onClick={() => void toggle(share, { enabled: !share.enabled })}
-                        >
-                          <Icon name={share.enabled ? "stop" : "play"} size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button icon-button--sm"
-                          title={share.read_only ? "改为读写" : "改为只读"}
-                          disabled={busyId === share.id}
-                          onClick={() => void toggle(share, { read_only: !share.read_only })}
-                        >
-                          <Icon name="lock" size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button icon-button--sm"
-                          title="删除共享"
-                          onClick={() => setDeleteTarget(share)}
-                        >
-                          <Icon name="trash" size={15} />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="button button--outline button--sm"
+                        onClick={() => openEdit(share)}
+                      >
+                        <Icon name="edit" size={14} /> 编辑
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -367,16 +377,30 @@ export function SharesPage() {
 
       <Modal
         open={open}
-        onClose={creating ? () => undefined : () => setOpen(false)}
-        title="新建共享"
-        subtitle="保存后自动应用"
+        onClose={creating ? () => undefined : closeModal}
+        title={editTarget ? "编辑共享" : "新建共享"}
+        subtitle={editTarget ? `${editTarget.name} · 保存后自动重新应用协议配置` : "保存后自动应用"}
         size="md"
         footer={
           <>
+            {editTarget ? (
+              <button
+                type="button"
+                className="button button--danger share-edit-delete"
+                onClick={() => {
+                  setDeleteTarget(editTarget);
+                  setOpen(false);
+                  setEditTarget(null);
+                }}
+                disabled={creating}
+              >
+                <Icon name="trash" size={15} /> 删除共享
+              </button>
+            ) : null}
             <button
               type="button"
               className="button button--outline"
-              onClick={() => setOpen(false)}
+              onClick={closeModal}
               disabled={creating}
             >
               取消
@@ -384,10 +408,10 @@ export function SharesPage() {
             <button
               type="button"
               className="button button--solid"
-              onClick={() => void handleCreate()}
+              onClick={() => void handleSubmit()}
               disabled={creating}
             >
-              {creating ? "创建中…" : "创建共享"}
+              {creating ? "保存中…" : editTarget ? "保存修改" : "创建共享"}
             </button>
           </>
         }
@@ -396,7 +420,7 @@ export function SharesPage() {
           className="stack"
           onSubmit={(event) => {
             event.preventDefault();
-            void handleCreate();
+            void handleSubmit();
           }}
         >
           {formError ? (
@@ -434,6 +458,7 @@ export function SharesPage() {
                     protocol: next as ShareProtocol,
                   }))
                 }
+                disabled={editTarget !== null}
                 ariaLabel="共享协议"
               />
             </div>
@@ -449,10 +474,15 @@ export function SharesPage() {
                 onChange={(next) =>
                   setForm((current) => ({ ...current, poolId: next }))
                 }
+                disabled={editTarget !== null}
                 ariaLabel="存储池"
               />
             </div>
           </div>
+
+          {editTarget ? (
+            <p className="muted">编辑时协议和存储池不可修改；如需更换请新建共享。删除共享入口在弹窗左下角。</p>
+          ) : null}
 
           <label className="field">
             <span>池内路径（留空表示池根）</span>
