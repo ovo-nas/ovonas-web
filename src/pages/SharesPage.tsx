@@ -439,7 +439,7 @@ export function SharesPage() {
               placeholder="media"
               autoComplete="off"
             />
-            <span className="muted">2–32 个字符，小写字母/数字开头，可含 `_`、`-`；不支持中文和空格（中文路径可写在下方「池内路径」）。</span>
+            <span className="muted">2–32 个字符，小写字母/数字开头，可含 `_`、`-`；不支持中文和空格（中文路径可写在下方「池内路径」）。共享名就是 SMB/客户端看到的入口名，共享存储池根目录时建议直接使用存储池名。</span>
           </label>
 
           <div className="field-row">
