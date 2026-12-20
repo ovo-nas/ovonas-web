@@ -808,7 +808,7 @@ p {
 }
 
 /* ================================================================
- * 控制台扩展：存储 / 文件 / Docker / 应用商店 / 用户 / 设置
+ * 控制台扩展：存储 / 文件 / 容器 / 应用商店 / 用户 / 设置
  *
  * 仍然只有层级：边框、留白、反相面。
  * ================================================================ */
@@ -3545,4 +3545,40 @@ body.marquee-selecting {
 
 .logs-page .logs-footer {
   padding-bottom: 0;
+}
+
+
+/* 容器管理（用户态 Podman） */
+.container-tag {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.container-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.container-logs {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 60vh;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.detail-stat--wide {
+  grid-column: span 2;
+}
+@media (max-width: 760px) {
+  .detail-stat--wide {
+    grid-column: span 1;
+  }
 }

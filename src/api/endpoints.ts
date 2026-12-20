@@ -303,7 +303,7 @@ export interface FileListResponse {
 }
 
 /* ------------------------------------------------------------------ *
- * 运行时 / Docker（§7）
+ * 运行时 / 用户态 Podman（§7）
  * ------------------------------------------------------------------ */
 
 export interface ComposeStatus {
@@ -313,13 +313,20 @@ export interface ComposeStatus {
 
 /** `GET /api/v1/runtime`。 */
 export interface RuntimeStatus {
-  /** `docker` / `podman` / `null`。 */
+  /** 固定为 `podman`；未安装时为 `null`。 */
   runtime?: string | null;
   installed: boolean;
   running?: boolean;
+  /** `rootless`（用户态）。 */
+  mode?: string | null;
+  /** 当前登录用户映射的宿主机 Linux 用户名。 */
+  user?: string | null;
+  uid?: number | null;
   version?: string | null;
   compose?: ComposeStatus | null;
   socket_path?: string | null;
+  /** 当前用户的 rootless 存储目录。 */
+  storage_path?: string | null;
   message?: string | null;
   checked_at?: string | null;
 }
@@ -334,7 +341,42 @@ export interface ContainerInfo {
   status?: string | null;
   ports?: string[] | null;
   app_id?: string | null;
+  /** 带 `ovonas.managed=true` 标签，允许启停/删除。 */
+  managed?: boolean;
   created_at?: string | null;
+}
+
+export type RuntimeContainerAction = "start" | "stop" | "restart" | "remove";
+
+/** `GET /api/v1/runtime/containers/{id}/logs`。 */
+export interface ContainerLogs {
+  container_id: string;
+  logs: string;
+  truncated: boolean;
+}
+
+/** 容器生命周期操作结果。 */
+export interface RuntimeActionOutcome {
+  container_id: string;
+  action: RuntimeContainerAction;
+  message?: string | null;
+}
+
+/** 用户态 Podman 镜像条目。 */
+export interface RuntimeImageInfo {
+  id: string;
+  tags: string[];
+  size_bytes?: number | null;
+  created_at?: string | null;
+}
+
+export interface RuntimeImageList {
+  items: RuntimeImageInfo[];
+}
+
+export interface ImageRemoveOutcome {
+  image_id: string;
+  message?: string | null;
 }
 
 export interface RuntimeInstallRequest {
@@ -534,6 +576,11 @@ export type ReauthOperation =
   | "app.install"
   | "app.update"
   | "app.uninstall"
+  | "container.start"
+  | "container.stop"
+  | "container.restart"
+  | "container.remove"
+  | "image.remove"
   | "config.restore"
   | "file.delete"
   | "file.purge"
@@ -699,6 +746,11 @@ export const ENDPOINTS = {
   runtime: "/runtime",
   runtimeInstall: "/runtime/install",
   runtimeContainers: "/runtime/containers",
+  runtimeContainerLogs: (id: string) => `/runtime/containers/${enc(id)}/logs`,
+  runtimeContainerAction: (id: string, action: RuntimeContainerAction) =>
+    `/runtime/containers/${enc(id)}/${action}`,
+  runtimeImages: "/runtime/images",
+  runtimeImageRemove: (id: string) => `/runtime/images/${enc(id)}/remove`,
 
   /* 应用 */
   apps: "/apps",

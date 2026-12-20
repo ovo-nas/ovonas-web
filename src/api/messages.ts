@@ -40,6 +40,17 @@ const CODE_MESSAGES: Record<string, string> = {
   "storage.device_unknown": "设备状态无法确认，已默认锁定",
 
   // 任务
+  // 运行时 / 容器
+  "runtime.not_installed": "未检测到 Podman，请先在宿主机安装 podman、uidmap 与 crun",
+  "runtime.unavailable": "用户态 Podman 暂不可用，请查看运行时提示",
+  "runtime.command_failed": "Podman 命令执行失败",
+  "runtime.container_not_found": "容器不存在，请刷新容器列表",
+  "runtime.image_not_found": "镜像不存在，请刷新镜像列表",
+  "runtime.container_unmanaged": "该容器不是 ovoNAS 托管的容器，不能在此操作",
+  "runtime.rootless_setup": "用户态 Podman 环境准备失败（目录或从属 UID/GID 配置异常）",
+  "runtime.install_unsupported": "当前版本不支持自动安装运行时，请用系统包管理器安装 Podman",
+
+  // 任务
   "task.not_found": "任务不存在",
   "task.interrupted": "任务因 Core 重启被中断，请手动重试",
 

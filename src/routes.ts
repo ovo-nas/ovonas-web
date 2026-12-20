@@ -6,7 +6,7 @@ export type PageKey =
   | "files"
   | "recycle"
   | "shares"
-  | "docker"
+  | "containers"
   | "store"
   | "storage"
   | "users"
@@ -24,7 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "home", label: "主页", icon: "home", hash: "#/dashboard" },
   { key: "files", label: "文件管理", icon: "files", hash: "#/files" },
   { key: "shares", label: "文件共享", icon: "layers", hash: "#/shares" },
-  { key: "docker", label: "Docker 管理", icon: "docker", hash: "#/docker" },
+  { key: "containers", label: "容器管理", icon: "containers", hash: "#/containers" },
   { key: "store", label: "应用商店", icon: "store", hash: "#/store" },
 ];
 
@@ -40,7 +40,7 @@ export const PAGE_TITLES: Record<PageKey, string> = {
   files: "文件管理",
   recycle: "回收站",
   shares: "文件共享",
-  docker: "Docker 管理",
+  containers: "容器管理",
   store: "应用商店",
   storage: "存储",
   users: "用户",
@@ -71,7 +71,7 @@ export type AppRoute =
   | { name: "files"; poolId: string | null; path: string }
   | { name: "recycle" }
   | { name: "shares" }
-  | { name: "docker" }
+  | { name: "containers" }
   | { name: "store"; appId: string | null }
   | {
       name: "settings";
@@ -135,8 +135,9 @@ export function parseRoute(hash: string): AppRoute {
       return { name: "recycle" };
     case "shares":
       return { name: "shares" };
-    case "docker":
-      return { name: "docker" };
+    case "containers":
+    case "docker": // 兼容旧书签：#/docker → #/containers
+      return { name: "containers" };
     case "store":
       return { name: "store", appId: segments[1] ?? null };
     case "storage": {
@@ -180,8 +181,8 @@ export function pageOfRoute(route: AppRoute): PageKey | null {
       return "files";
     case "shares":
       return "shares";
-    case "docker":
-      return "docker";
+    case "containers":
+      return "containers";
     case "store":
       return "store";
     case "settings":

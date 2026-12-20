@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export type IconName =
   | "home"
   | "files"
-  | "docker"
+  | "containers"
   | "store"
   | "storage"
   | "users"
@@ -50,7 +50,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M3.5 7.5V5h6l2 2" />
     </>
   ),
-  docker: (
+  containers: (
     <>
       <path d="M4 9.5h16v6.5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" />
       <path d="M8 9.5V6h4v3.5M13 9.5V6h4v3.5" />

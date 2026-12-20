@@ -369,7 +369,13 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         op: "user.delete",
         target: target.username,
         actionLabel: `删除用户「${target.username}」`,
-        summary: <>角色 {formatRole(target.role)} · ovoNAS 用户 #{target.id}</>,
+        summary: (
+          <>
+            角色 {formatRole(target.role)} · ovoNAS 用户 #{target.id}
+            <br />
+            将同时删除该用户的 Linux 账号与用户态 Podman 容器/镜像；存储池文件保留。
+          </>
+        ),
         digest: { user_id: target.id, username: target.username },
       });
       if (!authorized) return;

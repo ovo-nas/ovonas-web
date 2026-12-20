@@ -13,7 +13,7 @@ import { ReauthProvider } from "./components/ReauthProvider";
 import { TaskTipsProvider } from "./components/TaskTipsProvider";
 import { UndoProvider } from "./components/UndoProvider";
 import { Dashboard } from "./pages/Dashboard";
-import { DockerPage } from "./pages/DockerPage";
+import { ContainersPage } from "./pages/ContainersPage";
 import { FilesPage } from "./pages/FilesPage";
 import { RecycleBinPage } from "./pages/RecycleBinPage";
 import { Login } from "./pages/Login";
@@ -44,8 +44,8 @@ function renderPage(route: AppRoute, user: SessionUser) {
       return <RecycleBinPage />;
     case "shares":
       return <SharesPage />;
-    case "docker":
-      return <DockerPage />;
+    case "containers":
+      return <ContainersPage user={user} />;
     case "store":
       return <StorePage appId={route.appId} />;
     case "settings":

@@ -18,6 +18,11 @@ import {
   type AuditEvent,
   type CatalogApp,
   type ContainerInfo,
+  type ContainerLogs,
+  type RuntimeActionOutcome,
+  type RuntimeContainerAction,
+  type RuntimeImageInfo,
+  type ImageRemoveOutcome,
   type CreateGroupRequest,
   type CreatePoolRequest,
   type CreateShareRequest,
@@ -825,6 +830,30 @@ export function getRuntimeStatus(signal?: AbortSignal): Promise<RuntimeStatus> {
 export async function listContainers(signal?: AbortSignal): Promise<ContainerInfo[]> {
   const result = await request<unknown>(ENDPOINTS.runtimeContainers, { signal });
   return itemsFrom<ContainerInfo>(result, ["items", "containers"]);
+}
+
+export function getContainerLogs(id: string): Promise<ContainerLogs> {
+  return request<ContainerLogs>(ENDPOINTS.runtimeContainerLogs(id));
+}
+
+/** 对 ovoNAS 托管容器执行生命周期操作（调用前必须持有对应一次性票据）。 */
+export function runContainerAction(
+  id: string,
+  action: RuntimeContainerAction,
+): Promise<RuntimeActionOutcome> {
+  return request<RuntimeActionOutcome>(ENDPOINTS.runtimeContainerAction(id, action), {
+    method: "POST",
+  });
+}
+
+export async function listImages(signal?: AbortSignal): Promise<RuntimeImageInfo[]> {
+  const result = await request<unknown>(ENDPOINTS.runtimeImages, { signal });
+  return itemsFrom<RuntimeImageInfo>(result, ["items", "images"]);
+}
+
+/** 删除当前用户态的镜像（调用前必须持有 image.remove 一次性票据）。 */
+export function removeImage(id: string): Promise<ImageRemoveOutcome> {
+  return request<ImageRemoveOutcome>(ENDPOINTS.runtimeImageRemove(id), { method: "POST" });
 }
 
 export function installRuntime(payload: RuntimeInstallRequest): Promise<TaskReference> {

@@ -53,7 +53,7 @@ web/
     └── pages/
         ├── Login.tsx / SetupPage.tsx / Dashboard.tsx / NotFound.tsx
         ├── FilesPage.tsx / RecycleBinPage.tsx
-        ├── SharesPage.tsx / DockerPage.tsx / StorePage.tsx
+        ├── SharesPage.tsx / ContainersPage.tsx / StorePage.tsx
         ├── StoragePage.tsx / StorageDetailPage.tsx / StorageNewPage.tsx
         ├── UsersPage.tsx（可嵌入设置）
         ├── SettingsPage.tsx         # 设置壳：关于/日志/用户/存储
@@ -70,7 +70,7 @@ web/
 | `#/login` / `#/dashboard` | 登录 / 主页 |
 | `#/files?pool=&path=` | 文件管理（无 pool 为所有存储池统一根视图） |
 | `#/recycle` | 回收站（设置布局外的兼容旧入口，内部位置栏仍显示） |
-| `#/shares`、`#/docker`、`#/store/{app}` | 文件共享、Docker 运行时、应用商店 |
+| `#/shares`、`#/containers`（旧 `#/docker` 兼容）、`#/store/{app}` | 文件共享、用户态 Podman 容器/镜像管理、应用商店 |
 | `#/settings/about` | 关于：系统信息/服务状态/依赖检查 |
 | `#/settings/logs` | 日志：结果/类别筛选、分页、清空、归档设置弹窗 |
 | `#/settings/users` | 用户与用户组 |
@@ -82,9 +82,10 @@ web/
 - 文件管理：`Ctrl/Shift` 多选、`Ctrl+A` 全选、`Ctrl+C/X/V` 复制/剪切/粘贴、`Delete` 进回收站、`Shift+Delete` 永久删除、`Ctrl+Z` 撤销、框选、拖拽移动、固定文件夹拖入/上下排序/取消、右键菜单、双击空白打开目录/下载文件。
 - 回收站：统一视图、恢复、永久删除、按池清空；恢复/删除改变后自动刷新。
 - 存储详情：已挂载的 Btrfs 池可在线扩容，弹窗筛选空闲整盘并重新认证后提交后台任务。
+- 容器管理：显示当前登录用户的 rootless Podman 状态、映射用户、存储路径、容器与镜像；容器日志抽屉、启动/停止/重启/删除、镜像删除；变更均通过二次认证并自动携带票据；非托管容器只读展示。
 - 设置：全宽工作区；关于/日志/用户/存储子页嵌入时隐藏重复页头；日志表格内部滚动、分页栏贴底常驻。
 - 安全响应头：CSP（脚本仅 self，主题引导脚本抽离到 `/theme-init.js`）、nosniff、X-Frame-Options DENY、no-referrer。
-- 认证：会话 Cookie + CSRF；登录与二次认证共用映射的 Linux 账号密码（Helper PAM）；二次认证弹窗只要求密码；无有效票据不执行高危操作。
+- 认证：会话 Cookie + CSRF；登录与二次认证共用映射的 Linux 账号密码（Helper PAM）；二次认证弹窗只要求密码；无有效票据不执行高危操作（容器/镜像操作使用 `container.*` / `image.remove` 摘要）。
 - 提示：清理/归档/重命名/删除/上传/新建等操作结果显示为右下角提示并自动隐藏；任务和撤销提示互不重叠。
 
 ## 开发
@@ -114,7 +115,7 @@ npm run build     # 生成 web/dist
 ## 已知限制
 
 - 应用商店目前只展示本地 Catalog 与风险；安装接口返回未开放提示。
-- Docker 页面只展示运行时状态与容器列表；不提供安装或容器控制。
+- 容器页只管理当前登录用户映射的 rootless Podman 命名空间；不提供 Podman 自动安装、exec、任意参数或容器创建表单；仅带 `ovonas.managed=true` 的容器可变更。
 - 日志归档设置保存在浏览器 `localStorage`，尚未接后台归档任务。
 - 文件名/事件文案等中文界面文案只维护在 `web/src` 中，未做 i18n。
 
