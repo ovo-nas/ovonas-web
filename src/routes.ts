@@ -146,12 +146,15 @@ export function parseRoute(hash: string): AppRoute {
       return { name: "login" };
     case "dashboard":
       return { name: "home" };
-    case "files":
+    case "files": {
+      const path = query.get("path") ?? "";
+      // 统一文件根只展示文件夹；不允许把存储池根目录作为独立挂载页打开。
       return {
         name: "files",
-        poolId: query.get("pool") || null,
-        path: query.get("path") ?? "",
+        poolId: path ? query.get("pool") || null : null,
+        path,
       };
+    }
     case "recycle":
       return { name: "recycle" };
     case "shares":

@@ -129,8 +129,6 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
 
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadPoolId, setUploadPoolId] = useState("");
 
   const [folderOpen, setFolderOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -211,6 +209,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             const result = await listFiles(pool.id, "", signal);
             for (const entry of result.entries) {
               if (entry.name === "lost+found" || entry.name === ".ovonas-trash") continue;
+              // 统一根目录只展示文件夹；文件必须放进文件夹内管理。
+              if (entry.kind !== "directory") continue;
               collected.push({ ...entry, poolId: pool.id, poolName: pool.name });
             }
           } catch (error) {
@@ -302,10 +302,10 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     lastClickedIndex.current = index;
   };
 
-  const handleUpload = async (files: File[], targetPoolId?: string) => {
-    const targetPool = targetPoolId ?? poolId ?? "";
+  const handleUpload = async (files: File[]) => {
+    const targetPool = poolId ?? "";
     if (!targetPool || files.length === 0) return;
-    const targetPath = poolId ? currentPath : "";
+    const targetPath = currentPath;
     setUploading(true);
     setNotice(null);
     const uploadedNames: string[] = [];
@@ -718,7 +718,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     if (!poolId) {
       setNotice({
         tone: "info",
-        title: "请先进入存储池文件夹",
+        title: "请先进入文件夹",
         message: "进入目标文件夹后再按 Ctrl+V 粘贴。",
       });
       return;
@@ -933,12 +933,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   };
 
   const triggerUpload = () => {
-    if (poolId) {
-      uploadInput.current?.click();
+    if (!poolId) {
+      setNotice({
+        tone: "info",
+        title: "请先进入文件夹",
+        message: "文件只能上传到文件夹内，根目录只展示文件夹。",
+      });
       return;
     }
-    setUploadPoolId(pools[0]?.id ?? "");
-    setUploadOpen(true);
+    uploadInput.current?.click();
   };
 
   const downloadEntry = (entry: FileEntryWithPool) => {
@@ -1183,7 +1186,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const buildContextMenuItems = (): ContextMenuItem[] => {
     if (!contextMenu) return [];
     if (!contextMenu.entry) {
-      return [
+      const items: ContextMenuItem[] = [
         {
           key: "refresh",
           label: "刷新",
@@ -1197,13 +1200,17 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           disabled: !canBrowse,
           onSelect: openFolderModal,
         },
-        {
+      ];
+      if (!atRoot) {
+        items.push({
           key: "upload",
           label: "上传",
           icon: "upload",
           disabled: !canBrowse || uploading,
           onSelect: triggerUpload,
-        },
+        });
+      }
+      items.push(
         {
           key: "paste",
           label: "粘贴",
@@ -1220,7 +1227,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           disabled: entries.length === 0,
           onSelect: () => setSelected(new Set(entries.map(entryKey))),
         },
-      ];
+      );
+      return items;
     }
     const entry = contextMenu.entry;
     const key = entryKey(entry);
@@ -1344,13 +1352,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 <Icon name="folder" size={14} />
                 所有文件夹
               </a>
-              {poolId && selectedPool ? (
-                <>
-                  <Icon name="chevron-right" size={12} className="breadcrumb__sep" />
-                  <a href={filesHash(poolId, "")} className="breadcrumb__item">
-                    {selectedPool.name}
-                  </a>
-                  {segments.map((segment, index) => {
+              {poolId && selectedPool
+                ? segments.map((segment, index) => {
                     const target = segments.slice(0, index + 1).join("/");
                     const isLast = index === segments.length - 1;
                     return (
@@ -1365,11 +1368,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                             {segment}
                           </a>
                         )}
+                        {index === 0 ? (
+                          <span className="tag" title={`所属存储池：${selectedPool.name}`}>
+                            {selectedPool.name}
+                          </span>
+                        ) : null}
                       </span>
                     );
-                  })}
-                </>
-              ) : null}
+                  })
+                : null}
             </nav>
           <div className="toolbar">
             {selectedEntries.length > 0 ? (
@@ -1432,14 +1439,16 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               <Icon name="refresh" size={16} />
               {listingQuery.isFetching ? "刷新中…" : "刷新"}
             </button>
-            <button
-              type="button"
-              className="button button--outline"
-              onClick={triggerUpload}
-              disabled={!canBrowse || uploading}
-            >
-              <Icon name="upload" size={16} /> {uploading ? "上传中…" : "上传"}
-            </button>
+            {!atRoot ? (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={triggerUpload}
+                disabled={!canBrowse || uploading}
+              >
+                <Icon name="upload" size={16} /> {uploading ? "上传中…" : "上传"}
+              </button>
+            ) : null}
             <button
               type="button"
               className="button button--outline"
@@ -1459,7 +1468,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               disabled={!poolId || !clipboard || batchBusy}
               title={
                 !poolId
-                  ? "进入存储池文件夹后再粘贴"
+                  ? "进入文件夹后再粘贴"
                   : !clipboard
                     ? "先选择项目并按 Ctrl+C / Ctrl+X"
                     : "粘贴剪贴板内容（Ctrl+V）"
@@ -1475,9 +1484,15 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
-                const targetPool = poolId ?? uploadPoolId;
-                setUploadOpen(false);
-                void handleUpload(files, targetPool);
+                if (!poolId) {
+                  setNotice({
+                    tone: "info",
+                    title: "请先进入文件夹",
+                    message: "文件只能上传到文件夹内，根目录只展示文件夹。",
+                  });
+                  return;
+                }
+                void handleUpload(files);
               }}
             />
               </>
@@ -1557,7 +1572,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                 title={atRoot ? "还没有文件夹" : "目录为空"}
                 description={
                   atRoot
-                    ? "请选择存储池后创建文件夹。"
+                    ? "根目录只展示文件夹；新建文件夹时选择所属存储池。"
                     : "可以上传文件或新建子目录。"
                 }
                 action={
@@ -1601,7 +1616,11 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
                         <td colSpan={6}>
                           <a
                             className="row-parent"
-                            href={filesHash(poolId, parentPath(currentPath))}
+                            href={
+                              parentPath(currentPath)
+                                ? filesHash(poolId, parentPath(currentPath))
+                                : filesHash(null, "")
+                            }
                           >
                             <Icon name="arrow-left" size={14} /> 上一级
                           </a>
@@ -1766,58 +1785,13 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       </section>
 
       <Modal
-        open={uploadOpen}
-        onClose={uploading ? () => undefined : () => setUploadOpen(false)}
-        title="上传文件"
-        subtitle="选择要上传到哪个存储池的根目录"
-        footer={
-          <>
-            <button
-              type="button"
-              className="button button--outline"
-              onClick={() => setUploadOpen(false)}
-              disabled={uploading}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className="button button--solid"
-              onClick={() => uploadInput.current?.click()}
-              disabled={uploading || !uploadPoolId}
-            >
-              {uploading ? "上传中…" : "选择文件"}
-            </button>
-          </>
-        }
-      >
-        <div className="stack">
-          <div className="field">
-            <span>存储池</span>
-            <Select
-              value={uploadPoolId}
-              options={pools.map((pool) => ({
-                value: pool.id,
-                label: `${pool.name}（${pool.filesystem}）`,
-                description: pool.mount_path,
-              }))}
-              onChange={setUploadPoolId}
-              ariaLabel="上传目标存储池"
-              placeholder="请选择存储池"
-            />
-          </div>
-          <p className="muted">文件将上传到所选存储池的根目录。</p>
-        </div>
-      </Modal>
-
-      <Modal
         open={folderOpen}
         onClose={creatingFolder ? () => undefined : () => setFolderOpen(false)}
         title="新建文件夹"
         subtitle={
           poolId && selectedPool
-            ? `${selectedPool.name} / ${currentPath || "根目录"}`
-            : "选择要创建到哪个存储池"
+            ? `当前文件夹：/${currentPath}`
+            : "在根目录新建文件夹并选择所属存储池"
         }
         footer={
           <>

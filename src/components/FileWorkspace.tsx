@@ -1,7 +1,4 @@
 import { useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-
-import { isEndpointMissing, listStoragePools } from "../api/client";
 import {
   getDraggedEntries,
   hasDraggedFiles,
@@ -37,12 +34,6 @@ export function FileWorkspace({
   onMoveEntries,
   children,
 }: FileWorkspaceProps) {
-  const poolsQuery = useQuery({
-    queryKey: ["storage", "pools"],
-    queryFn: ({ signal }) => listStoragePools(signal),
-    retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
-  });
-  const pools = poolsQuery.data ?? [];
   const { items: pinned, pin, unpin } = usePinnedFolders();
   const [pinDropActive, setPinDropActive] = useState(false);
   const [moveDropKey, setMoveDropKey] = useState<string | null>(null);
@@ -279,30 +270,6 @@ export function FileWorkspace({
           ) : null}
         </div>
 
-        <div className="file-sidebar__group">
-          <p className="file-sidebar__label">存储池</p>
-          {pools.map((pool) => {
-            const active = activeKey === `pool:${pool.id}`;
-            return (
-              <a
-                key={pool.id}
-                className={placeClass(active)}
-                href={filesHash(pool.id, "")}
-                aria-current={active ? "page" : undefined}
-                title={pool.mount_path}
-              >
-                <Icon name="storage" size={16} />
-                <span className="file-place__name">{pool.name}</span>
-              </a>
-            );
-          })}
-          {poolsQuery.isPending ? (
-            <span className="file-sidebar__empty">加载中…</span>
-          ) : null}
-          {!poolsQuery.isPending && pools.length === 0 ? (
-            <span className="file-sidebar__empty">暂无存储池</span>
-          ) : null}
-        </div>
       </aside>
       <div className="file-main">{children}</div>
     </div>
