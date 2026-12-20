@@ -261,20 +261,31 @@ export function OverviewTab({ user }: OverviewTabProps) {
     <div className="stack">
       <div className="overview-grid">
         <section className="card health-card">
-          <div className="health-card__check" aria-hidden="true">
-            <Icon name="check" size={54} />
-          </div>
-          <div className="card__head card__head--plain">
+          <div className="health-card__head">
             <div>
               <h2 className="card__title">健康</h2>
               <p className="card__hint">{runtime.running ? "所有服务运行状态健康" : runtime.message ?? "运行时不可用"}</p>
             </div>
+            <span className="health-card__badge" aria-hidden="true">
+              <Icon name="check" size={26} />
+            </span>
           </div>
-          <div className="health-lines">
-            <span><Icon name="layers" size={14} /> 共 {projects.length} 个项目；{runningProjects} 个运行中；{abnormalProjects} 个异常</span>
-            <span><Icon name="image" size={14} /> 共 {images.length} 个镜像；{usedImageCount} 个已使用</span>
-            <span><Icon name="containers" size={14} /> 共 {containers.length} 个容器；{runningCount} 个运行中</span>
-            {abnormalCount > 0 ? <span className="health-line--warn">{abnormalCount} 个容器状态异常</span> : null}
+          <div className="health-stats">
+            <div className="health-stat">
+              <span className="health-stat__label"><Icon name="layers" size={15} /> 项目</span>
+              <strong>{projects.length}</strong>
+              <span className="health-stat__meta">运行 {runningProjects} · 异常 {abnormalProjects}</span>
+            </div>
+            <div className="health-stat">
+              <span className="health-stat__label"><Icon name="image" size={15} /> 镜像</span>
+              <strong>{images.length}</strong>
+              <span className="health-stat__meta">已使用 {usedImageCount}</span>
+            </div>
+            <div className="health-stat">
+              <span className="health-stat__label"><Icon name="containers" size={15} /> 容器</span>
+              <strong>{containers.length}</strong>
+              <span className="health-stat__meta">运行 {runningCount}{abnormalCount > 0 ? ` · 异常 ${abnormalCount}` : ""}</span>
+            </div>
           </div>
         </section>
 
@@ -342,12 +353,8 @@ export function OverviewTab({ user }: OverviewTabProps) {
         <div className="chart-grid-layout">
           <TrendChart title="CPU 使用率 (%)" points={history} field="cpu" unit="%" max={100} />
           <TrendChart title="内存使用率 (%)" points={history} field="mem" unit="%" max={100} />
-          <div className="chart-grid-layout__full">
-            <TrendChart title="网络实时状态 (KiB/s)" points={history} field="net" unit="KiB/s" down />
-          </div>
-          <div className="chart-grid-layout__full">
-            <TrendChart title="网络上传 (KiB/s)" points={history} field="net" unit="KiB/s" down={false} />
-          </div>
+          <TrendChart title="网络下载 (KiB/s)" points={history} field="net" unit="KiB/s" down />
+          <TrendChart title="网络上传 (KiB/s)" points={history} field="net" unit="KiB/s" down={false} />
         </div>
       </section>
 

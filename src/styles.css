@@ -3592,29 +3592,68 @@ body.marquee-selecting {
 .health-card {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 14px;
   border-color: rgba(34, 197, 94, 0.45);
-  background: linear-gradient(180deg, rgba(34, 197, 94, 0.08), transparent 75%);
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.07), transparent 65%);
 }
-.health-card__check {
+.health-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.health-card__badge {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border-radius: 50%;
   color: #16a34a;
-  align-self: flex-end;
-  margin-bottom: -24px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.35);
 }
-.health-lines {
+.health-stats {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text);
+  justify-content: space-around;
+  flex: 1;
+  gap: 2px;
 }
-.health-lines span {
+.health-stat {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) auto minmax(120px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.health-stat__label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  color: var(--text);
 }
-.health-line--warn {
-  color: var(--warn, #b45309);
+.health-stat strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.health-stat__meta {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+.file-main > .stack {
+  width: 100%;
+  max-width: 1480px;
+}
+.chart-grid-layout {
+  gap: 12px;
+}
+.metric-chart svg {
+  height: 132px;
 }
 .runtime-service-card {
   display: flex;
@@ -3940,5 +3979,12 @@ body.marquee-selecting {
   .container-card__actions {
     justify-content: flex-start;
     max-width: none;
+  }
+  .health-stat {
+    grid-template-columns: 1fr auto;
+  }
+  .health-stat__meta {
+    grid-column: 1 / -1;
+    text-align: left;
   }
 }
