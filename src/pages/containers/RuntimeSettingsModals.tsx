@@ -4,12 +4,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   getRuntimePreferences,
+  listStoragePools,
   setRuntimeMirrors,
   setRuntimeProxy,
+  setRuntimeStorage,
 } from "../../api/client";
+import type { StoragePool } from "../../api/endpoints";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { useReauth } from "../../components/ReauthProvider";
+import { formatBytes } from "../../lib/format";
 import { lines } from "./utils";
 
 function ModalError({ error }: { error: string | null }) {
@@ -322,6 +326,205 @@ export function ProxyModal({ open, onClose, onSuccess }: ModalProps) {
             placeholder={"例如：localhost,127.0.0.1,.internal\n每行一个"}
           />
         </label>
+        <ModalError error={error} />
+      </div>
+    </Modal>
+  );
+}
+
+
+export function poolProfileLabel(pool: StoragePool): string {
+  const fs = pool.filesystem === "btrfs" ? "Btrfs" : "ext4";
+  const profile = pool.profiles?.data;
+  if (!profile) return fs;
+  const fmt = (value: string) =>
+    value === "single" ? "Basic" : /^raid/i.test(value) ? `RAID ${value.slice(4).toUpperCase()}` : value;
+  const metadata = pool.profiles?.metadata;
+  return metadata && metadata !== profile
+    ? `${fs} · ${fmt(profile)} / ${fmt(metadata)}`
+    : `${fs} · ${fmt(profile)}`;
+}
+
+export function StorageLocationModal({ open, onClose, onSuccess }: ModalProps) {
+  const { requestReauth } = useReauth();
+  const client = useQueryClient();
+  const [selected, setSelected] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const prefsQuery = useQuery({
+    queryKey: ["runtime", "preferences"],
+    queryFn: ({ signal }) => getRuntimePreferences(signal),
+    enabled: open,
+  });
+  const poolsQuery = useQuery({
+    queryKey: ["storage", "pools"],
+    queryFn: ({ signal }) => listStoragePools(signal),
+    enabled: open,
+  });
+
+  useEffect(() => {
+    if (open && prefsQuery.data) {
+      setSelected(prefsQuery.data.storage_pool_id ?? "");
+      setError(null);
+    }
+  }, [open, prefsQuery.data]);
+
+  if (!open) return null;
+
+  const pools = poolsQuery.data ?? [];
+  const current = prefsQuery.data;
+  const selectedPool = pools.find((pool) => pool.id === selected);
+  const selectedOnline = selected === "" || selectedPool?.status === "online";
+  const targetName =
+    selected === ""
+      ? "系统默认存储"
+      : selectedPool
+        ? `存储空间 ${selectedPool.name}`
+        : "未知存储空间";
+  const changed = (current?.storage_pool_id ?? "") !== selected;
+
+  const save = async () => {
+    if (!selectedOnline) {
+      setError("所选存储空间当前未挂载，无法使用");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const authorized = await requestReauth({
+        op: "runtime.settings",
+        target: "runtime/preferences",
+        actionLabel: "切换运行时存储位置",
+        summary: (
+          <>
+            目标：<strong>{targetName}</strong>
+            {selectedPool ? (
+              <>
+                <br />
+                挂载点：<span className="mono">{selectedPool.mount_path}</span>
+                <br />
+                可用空间：{formatBytes(selectedPool.capacity?.free_bytes ?? 0)}
+              </>
+            ) : null}
+            <br />
+            切换时会停止当前用户运行中的容器，并将现有容器/镜像数据迁移到新位置。
+          </>
+        ),
+        digest: { action: "storage", pool_id: selected || null },
+      });
+      if (!authorized) return;
+      await setRuntimeStorage(selected || null);
+      await client.invalidateQueries({ queryKey: ["runtime"] });
+      await client.invalidateQueries({ queryKey: ["storage", "pools"] });
+      onSuccess(`容器存储位置已切换为「${targetName}」`);
+      onClose();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={busy ? () => undefined : onClose}
+      title="选择存储空间"
+      subtitle="选择当前用户 rootless Podman 的容器与镜像数据存放位置"
+      size="md"
+      footer={
+        <>
+          <button type="button" className="button button--outline" onClick={onClose} disabled={busy}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="button button--solid"
+            onClick={() => void save()}
+            disabled={busy || !changed || !selectedOnline || !current}
+          >
+            {busy ? "迁移中…" : changed ? "切换并迁移" : "已选择"}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="storage-current">
+          <span className="card__label">当前存储路径</span>
+          <code title={current?.storage_path ?? undefined}>{current?.storage_path ?? "—"}</code>
+        </div>
+        {poolsQuery.isError ? (
+          <p className="muted">无法读取存储空间列表，可继续使用系统默认存储。</p>
+        ) : null}
+        <div className="storage-options" role="radiogroup" aria-label="存储位置">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selected === ""}
+            className={selected === "" ? "storage-option storage-option--active" : "storage-option"}
+            onClick={() => {
+              setSelected("");
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            <span className="storage-option__icon">
+              <Icon name="storage" size={18} />
+            </span>
+            <span className="storage-option__body">
+              <strong>系统默认存储</strong>
+              <small>系统盘 · 用户运行目录</small>
+            </span>
+            {selected === "" ? (
+              <span className="storage-option__check">
+                <Icon name="check" size={17} />
+              </span>
+            ) : null}
+          </button>
+          {pools.map((pool) => {
+            const online = pool.status === "online";
+            const active = selected === pool.id;
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={active ? "storage-option storage-option--active" : "storage-option"}
+                key={pool.id}
+                onClick={() => {
+                  if (!online) return;
+                  setSelected(pool.id);
+                  setError(null);
+                }}
+                disabled={busy || !online}
+              >
+                <span className="storage-option__icon">
+                  <Icon name="database" size={18} />
+                </span>
+                <span className="storage-option__body">
+                  <strong>存储空间 {pool.name}</strong>
+                  <small>
+                    {online
+                      ? `${formatBytes(pool.capacity?.free_bytes ?? 0)} 可用 · ${poolProfileLabel(pool)}`
+                      : `未挂载（${pool.status}）`}
+                  </small>
+                  <code>{pool.mount_path}</code>
+                </span>
+                {active ? (
+                  <span className="storage-option__check">
+                    <Icon name="check" size={17} />
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        {poolsQuery.isPending ? <p className="muted">正在读取存储空间…</p> : null}
+        <p className="storage-note">
+          <Icon name="info" size={14} />
+          <span>切换时会停止当前用户运行中的容器，并将现有容器/镜像数据迁移到新位置；目标已有数据时拒绝覆盖。</span>
+        </p>
         <ModalError error={error} />
       </div>
     </Modal>

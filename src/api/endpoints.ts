@@ -426,6 +426,10 @@ export interface RuntimePreferences {
   proxy: RuntimeProxyView;
   service_enabled: boolean;
   auto_start: boolean;
+  /** 选中的存储池 UUID；null 表示系统默认位置。 */
+  storage_pool_id?: string | null;
+  /** 当前用户态 Podman 实际数据存储路径。 */
+  storage_path?: string | null;
 }
 
 export interface RegistryImage {
@@ -864,6 +868,7 @@ export const ENDPOINTS = {
   runtimePreferencesMirrors: "/runtime/preferences/mirrors",
   runtimePreferencesProxy: "/runtime/preferences/proxy",
   runtimePreferencesService: "/runtime/preferences/service",
+  runtimePreferencesStorage: "/runtime/preferences/storage",
   runtimeRegistrySearch: (query: { q?: string; page?: number; page_size?: number }) => {
     const params = new URLSearchParams();
     if (query.q) params.set("q", query.q);

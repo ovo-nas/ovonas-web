@@ -7,6 +7,7 @@ import {
   listComposeProjects,
   listContainers,
   listImages,
+  listStoragePools,
   setRuntimeService,
 } from "../../api/client";
 import type { SessionUser } from "../../api/types";
@@ -15,7 +16,13 @@ import { Notice, type ActionNotice } from "../../components/Notice";
 import { PendingPanel, TableSkeleton } from "../../components/PageState";
 import { useReauth } from "../../components/ReauthProvider";
 import { StatusBadge } from "../../components/StatusBadge";
-import { ProxyModal, MirrorsModal } from "./RuntimeSettingsModals";
+import { formatBytes } from "../../lib/format";
+import {
+  MirrorsModal,
+  ProxyModal,
+  StorageLocationModal,
+  poolProfileLabel,
+} from "./RuntimeSettingsModals";
 import { noticeError } from "./utils";
 
 const POLL_MS = 3000;
@@ -133,6 +140,7 @@ export function OverviewTab({ user }: OverviewTabProps) {
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [mirrorsOpen, setMirrorsOpen] = useState(false);
   const [proxyOpen, setProxyOpen] = useState(false);
+  const [storageOpen, setStorageOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<Point[]>([]);
   const [rates, setRates] = useState({ down: 0, up: 0 });
@@ -163,6 +171,12 @@ export function OverviewTab({ user }: OverviewTabProps) {
     queryKey: ["runtime", "compose"],
     queryFn: ({ signal }) => listComposeProjects(signal),
     refetchInterval: 10_000,
+  });
+  const poolsQuery = useQuery({
+    queryKey: ["storage", "pools"],
+    queryFn: ({ signal }) => listStoragePools(signal),
+    refetchInterval: 15_000,
+    retry: false,
   });
 
   const containers = containersQuery.data ?? [];
@@ -224,6 +238,19 @@ export function OverviewTab({ user }: OverviewTabProps) {
     return false;
   }).length;
 
+  const selectedPool = (poolsQuery.data ?? []).find(
+    (pool) => pool.id === prefs?.storage_pool_id,
+  );
+  const storageName = prefs?.storage_pool_id
+    ? selectedPool
+      ? `存储空间 ${selectedPool.name}`
+      : "已选存储空间（不可用）"
+    : "系统默认存储";
+  const storageMeta = selectedPool
+    ? selectedPool.status === "online"
+      ? `${formatBytes(selectedPool.capacity?.free_bytes ?? 0)} 可用 · ${poolProfileLabel(selectedPool)}`
+      : `未挂载（${selectedPool.status}）`
+    : prefs?.storage_path ?? runtime?.storage_path ?? "—";
   const serviceEnabled = prefs?.service_enabled !== false;
   const healthy = Boolean(runtime?.running) && serviceEnabled && abnormalCount === 0 && abnormalProjects === 0;
 
@@ -393,6 +420,25 @@ export function OverviewTab({ user }: OverviewTabProps) {
               {runtime.running ? (serviceEnabled ? "运行中" : "已停用") : "不可用"}
             </StatusBadge>
           </div>
+          <button
+            type="button"
+            className="storage-location-row"
+            onClick={() => setStorageOpen(true)}
+            disabled={!canManage || !prefs}
+            title="选择存储空间"
+          >
+            <span className="storage-location-row__icon">
+              <Icon name="storage" size={18} />
+            </span>
+            <span className="storage-location-row__body">
+              <span className="card__label">存储位置</span>
+              <strong>{storageName}</strong>
+              <small title={storageMeta}>{storageMeta}</small>
+            </span>
+            <span className="storage-location-row__edit" aria-hidden="true">
+              <Icon name="edit" size={15} />
+            </span>
+          </button>
           <div className="service-switches">
             <div className="switch-row">
               <span className="switch-row__text">
@@ -428,10 +474,6 @@ export function OverviewTab({ user }: OverviewTabProps) {
             </div>
           </div>
           <div className="service-footer">
-            <div className="service-path" title={runtime.storage_path ?? undefined}>
-              <span className="card__label">存储位置</span>
-              <code>{runtime.storage_path ?? "—"}</code>
-            </div>
             <div className="runtime-service-card__actions">
               <button type="button" className="button button--outline button--sm" onClick={() => setMirrorsOpen(true)}>
                 加速源设置
@@ -465,6 +507,7 @@ export function OverviewTab({ user }: OverviewTabProps) {
 
       <MirrorsModal open={mirrorsOpen} onClose={() => setMirrorsOpen(false)} onSuccess={(message) => setNotice({ tone: "ok", title: "已保存", message })} />
       <ProxyModal open={proxyOpen} onClose={() => setProxyOpen(false)} onSuccess={(message) => setNotice({ tone: "ok", title: "已保存", message })} />
+      <StorageLocationModal open={storageOpen} onClose={() => setStorageOpen(false)} onSuccess={(message) => setNotice({ tone: "ok", title: "存储位置已切换", message })} />
       {notice ? <Notice notice={notice} onClose={() => setNotice(null)} /> : null}
     </div>
   );

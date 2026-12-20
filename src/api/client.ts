@@ -949,6 +949,14 @@ export function setRuntimeService(payload: {
   });
 }
 
+export function setRuntimeStorage(storagePoolId: string | null): Promise<RuntimePreferences> {
+  return request<RuntimePreferences>(ENDPOINTS.runtimePreferencesStorage, {
+    method: "PUT",
+    body: { storage_pool_id: storagePoolId },
+    timeoutMs: LONG_OPERATION_TIMEOUT,
+  });
+}
+
 export function searchRegistry(
   query: { q?: string; page?: number; page_size?: number },
   signal?: AbortSignal,
