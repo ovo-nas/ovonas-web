@@ -35,58 +35,89 @@ interface TrendChartProps {
   unit: string;
   max?: number;
   down?: boolean;
+  idle?: boolean;
 }
 
-function TrendChart({ title, points, field, unit, max, down }: TrendChartProps) {
+function TrendChart({ title, points, field, unit, max, down, idle }: TrendChartProps) {
   const width = 640;
-  const height = 150;
-  const padLeft = 34;
-  const padBottom = 18;
-  const values = points.map((point) =>
+  const height = 132;
+  const padLeft = 32;
+  const padBottom = 14;
+  const padTop = 10;
+  const displayPoints = points.slice(-20);
+  const values = displayPoints.map((point) =>
     field === "net" ? (down ? point.down : point.up) : point[field],
   );
   const autoMax = Math.max(1, ...values);
-  const ceiling = max ?? (autoMax <= 1 ? 1 : autoMax * 1.15);
-  const current = values.length > 0 ? (values[values.length - 1] ?? 0) : 0;
+  const ceiling = max ?? (autoMax <= 1 ? 1 : Math.ceil(autoMax * 1.15));
+  const latest = values.length > 0 ? (values[values.length - 1] ?? 0) : 0;
   const coords = values.map((value, index) => {
-    const x = values.length <= 1 ? width - 4 : padLeft + (index / (values.length - 1)) * (width - padLeft - 8);
-    const y = height - padBottom - Math.min(1, value / ceiling) * (height - padBottom - 12);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+    const x =
+      values.length <= 1
+        ? width - 6
+        : padLeft + (index / (values.length - 1)) * (width - padLeft - 6);
+    const y = height - padBottom - Math.min(1, value / ceiling) * (height - padBottom - padTop);
+    return { x, y };
   });
+  const baseY = height - padBottom;
+  const linePath = coords
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+    .join(" ");
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${coords[coords.length - 1]?.x.toFixed(1)} ${baseY} L ${coords[0]?.x.toFixed(1)} ${baseY} Z`
+      : null;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const formatTick = (value: number) =>
+    ceiling >= 10 ? String(Math.round(value)) : value >= 1 ? value.toFixed(0) : value.toFixed(1);
+  const currentLabel =
+    field === "cpu"
+      ? `${latest.toFixed(1)}%`
+      : field === "mem"
+        ? `${latest.toFixed(0)}%`
+        : `${latest.toFixed(2)} ${unit}`;
+
   return (
     <div className="metric-chart">
       <div className="metric-chart__head">
         <span className="card__label">{title}</span>
-        <span className="mono metric-chart__value">
-          {field === "cpu" || field === "mem" ? `${current.toFixed(1)}%` : `${current.toFixed(2)} ${unit}`}
-        </span>
+        <span className="mono metric-chart__value">{currentLabel}</span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title} preserveAspectRatio="none">
-        {ticks.map((tick) => {
-          const y = height - padBottom - tick * (height - padBottom - 12);
-          return (
-            <g key={tick}>
-              <line x1={padLeft} y1={y} x2={width - 4} y2={y} className="chart-grid" />
-              <text x={padLeft - 6} y={y + 4} textAnchor="end" className="chart-label">
-                {Math.round(ceiling * tick)}
-              </text>
-            </g>
-          );
-        })}
-        {coords.length > 1 ? (
-          <polyline points={coords.join(" ")} className={down === false ? "chart-line chart-line--up" : "chart-line"} fill="none" />
-        ) : null}
-        {coords.length === 1 && coords[0] ? (() => {
-          const [cx, cy] = coords[0].split(",");
-          return <circle cx={cx} cy={cy} r="3" className="chart-dot" />;
-        })() : null}
-      </svg>
+      <div className="metric-chart__plot">
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title} preserveAspectRatio="none">
+          {ticks.map((tick) => {
+            const y = height - padBottom - tick * (height - padBottom - padTop);
+            return (
+              <g key={tick}>
+                <line x1={padLeft} y1={y} x2={width - 4} y2={y} className="chart-grid" />
+                <text x={padLeft - 7} y={y + 3.5} textAnchor="end" className="chart-label">
+                  {formatTick(ceiling * tick)}
+                </text>
+              </g>
+            );
+          })}
+          {areaPath ? <path d={areaPath} className={down === false ? "chart-area chart-area--up" : "chart-area"} /> : null}
+          {coords.length > 1 ? (
+            <polyline
+              points={coords.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ")}
+              className={down === false ? "chart-line chart-line--up" : "chart-line"}
+              fill="none"
+            />
+          ) : null}
+          {coords.length > 0 ? (
+            <circle
+              cx={coords[coords.length - 1]?.x}
+              cy={coords[coords.length - 1]?.y}
+              r="3"
+              className={down === false ? "chart-dot chart-dot--up" : "chart-dot"}
+            />
+          ) : null}
+        </svg>
+        {idle ? <span className="metric-chart__empty">暂无运行中容器</span> : null}
+      </div>
       <div className="metric-chart__foot">
-        <span className="mono">
-          {field === "cpu" || field === "mem" ? `${current.toFixed(field === "cpu" ? 2 : 0)}${unit}` : `${current.toFixed(2)} ${unit}`}
-        </span>
-        <span className="muted">最近 {points.length} 个采样点</span>
+        <span className="mono">{currentLabel}</span>
+        <span className="muted">最近 {displayPoints.length} 个采样点</span>
       </div>
     </div>
   );
@@ -193,6 +224,9 @@ export function OverviewTab({ user }: OverviewTabProps) {
     return false;
   }).length;
 
+  const serviceEnabled = prefs?.service_enabled !== false;
+  const healthy = Boolean(runtime?.running) && serviceEnabled && abnormalCount === 0 && abnormalProjects === 0;
+
   const toggleService = async (nextEnabled: boolean) => {
     if (!prefs) return;
     if (nextEnabled === prefs.service_enabled) return;
@@ -257,104 +291,175 @@ export function OverviewTab({ user }: OverviewTabProps) {
     );
   }
 
+  const idle = runningCount === 0;
+  const healthText = healthy
+    ? "所有服务运行状态健康"
+    : !runtime.running
+      ? runtime.message ?? "运行时不可用"
+      : !serviceEnabled
+        ? "容器管理服务已停用"
+        : abnormalCount > 0 || abnormalProjects > 0
+          ? "存在异常容器或项目，请检查"
+          : "部分服务需要关注";
+
   return (
-    <div className="stack">
-      <div className="overview-grid">
+    <div className="stack overview-page">
+      <div className="overview-kpis">
+        <div className="card kpi-card">
+          <span className="kpi-card__icon kpi-card__icon--blue"><Icon name="containers" size={19} /></span>
+          <div className="kpi-card__body">
+            <span className="kpi-card__label">容器</span>
+            <strong className="kpi-card__value">{containers.length}</strong>
+            <span className="kpi-card__meta">运行 {runningCount}{abnormalCount > 0 ? ` · 异常 ${abnormalCount}` : ""}</span>
+          </div>
+        </div>
+        <div className="card kpi-card">
+          <span className="kpi-card__icon kpi-card__icon--green"><Icon name="play" size={19} /></span>
+          <div className="kpi-card__body">
+            <span className="kpi-card__label">运行中容器</span>
+            <strong className="kpi-card__value">{runningCount}</strong>
+            <span className="kpi-card__meta">共 {containers.length} 个容器</span>
+          </div>
+        </div>
+        <div className="card kpi-card">
+          <span className="kpi-card__icon kpi-card__icon--violet"><Icon name="layers" size={19} /></span>
+          <div className="kpi-card__body">
+            <span className="kpi-card__label">Compose 项目</span>
+            <strong className="kpi-card__value">{projects.length}</strong>
+            <span className="kpi-card__meta">运行 {runningProjects}{abnormalProjects > 0 ? ` · 异常 ${abnormalProjects}` : ""}</span>
+          </div>
+        </div>
+        <div className="card kpi-card">
+          <span className="kpi-card__icon kpi-card__icon--amber"><Icon name="image" size={19} /></span>
+          <div className="kpi-card__body">
+            <span className="kpi-card__label">本地镜像</span>
+            <strong className="kpi-card__value">{images.length}</strong>
+            <span className="kpi-card__meta">已使用 {usedImageCount} 个</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="overview-top">
         <section className="card health-card">
-          <div className="health-card__head">
+          <div className="overview-section-head">
             <div>
-              <h2 className="card__title">健康</h2>
-              <p className="card__hint">{runtime.running ? "所有服务运行状态健康" : runtime.message ?? "运行时不可用"}</p>
+              <h2 className="card__title">健康状态</h2>
+              <p className="card__hint">用户态运行时与关键服务检查</p>
             </div>
-            <span className="health-card__badge" aria-hidden="true">
-              <Icon name="check" size={26} />
+            <span className={healthy ? "health-pill health-pill--ok" : "health-pill health-pill--warn"}>
+              <span className="health-pill__dot" />
+              {healthy ? "健康" : "注意"}
             </span>
           </div>
-          <div className="health-stats">
-            <div className="health-stat">
-              <span className="health-stat__label"><Icon name="layers" size={15} /> 项目</span>
-              <strong>{projects.length}</strong>
-              <span className="health-stat__meta">运行 {runningProjects} · 异常 {abnormalProjects}</span>
+          <div className={healthy ? "health-banner health-banner--ok" : "health-banner health-banner--warn"}>
+            <span className="health-banner__icon" aria-hidden="true">
+              <Icon name={healthy ? "check" : "warning"} size={20} />
+            </span>
+            <div>
+              <strong>{healthText}</strong>
+              <p>无守护进程 · 当前以映射 Linux 用户运行 rootless Podman</p>
             </div>
-            <div className="health-stat">
-              <span className="health-stat__label"><Icon name="image" size={15} /> 镜像</span>
-              <strong>{images.length}</strong>
-              <span className="health-stat__meta">已使用 {usedImageCount}</span>
+          </div>
+          <div className="health-facts">
+            <div>
+              <span>Podman 版本</span>
+              <strong>{runtime.version ?? "—"}</strong>
             </div>
-            <div className="health-stat">
-              <span className="health-stat__label"><Icon name="containers" size={15} /> 容器</span>
-              <strong>{containers.length}</strong>
-              <span className="health-stat__meta">运行 {runningCount}{abnormalCount > 0 ? ` · 异常 ${abnormalCount}` : ""}</span>
+            <div>
+              <span>Compose</span>
+              <strong>
+                {runtime.compose?.installed
+                  ? runtime.compose.version ?? "已安装"
+                  : "未安装"}
+              </strong>
+            </div>
+            <div>
+              <span>映射 Linux 账号</span>
+              <strong>{runtime.user ?? "—"}<small>UID {runtime.uid ?? "—"}</small></strong>
             </div>
           </div>
         </section>
 
         <section className="card runtime-service-card">
-          <div className="card__head card__head--plain">
+          <div className="overview-section-head">
             <div>
               <h2 className="card__title">Podman 用户态服务</h2>
               <p className="card__hint">无守护进程；以当前映射 Linux 用户运行 rootless Podman</p>
             </div>
-            <StatusBadge tone={runtime.running ? (prefs?.service_enabled === false ? "warn" : "ok") : "error"} pulse={runtime.running && prefs?.service_enabled !== false}>
-              {runtime.running ? (prefs?.service_enabled === false ? "已停用" : "运行中") : "不可用"}
+            <StatusBadge
+              tone={runtime.running ? (serviceEnabled ? "ok" : "warn") : "error"}
+              pulse={runtime.running && serviceEnabled}
+            >
+              {runtime.running ? (serviceEnabled ? "运行中" : "已停用") : "不可用"}
             </StatusBadge>
           </div>
-          <div className="switch-row">
-            <span>启用容器管理服务</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs?.service_enabled ?? true}
-              className={(prefs?.service_enabled ?? true) ? "switch switch--on" : "switch"}
-              disabled={!canManage || busy || !prefs}
-              onClick={() => void toggleService(!(prefs?.service_enabled ?? true))}
-            >
-              <span className="switch__knob" />
-            </button>
+          <div className="service-switches">
+            <div className="switch-row">
+              <span className="switch-row__text">
+                <strong>启用容器管理服务</strong>
+                <small>停用后停止运行中容器，并阻止创建、启动与拉取</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs?.service_enabled ?? true}
+                className={(prefs?.service_enabled ?? true) ? "switch switch--on" : "switch"}
+                disabled={!canManage || busy || !prefs}
+                onClick={() => void toggleService(!(prefs?.service_enabled ?? true))}
+              >
+                <span className="switch__knob" />
+              </button>
+            </div>
+            <div className="switch-row">
+              <span className="switch-row__text">
+                <strong>开机自动启动托管容器</strong>
+                <small>Core 启动后拉起带 <code>ovonas.autostart=true</code> 标签的容器</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs?.auto_start ?? false}
+                className={prefs?.auto_start ? "switch switch--on" : "switch"}
+                disabled={!canManage || busy || !prefs}
+                onClick={() => void toggleAutoStart(!(prefs?.auto_start ?? false))}
+              >
+                <span className="switch__knob" />
+              </button>
+            </div>
           </div>
-          <div className="switch-row">
-            <span>开机自动启动托管容器</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs?.auto_start ?? false}
-              className={prefs?.auto_start ? "switch switch--on" : "switch"}
-              disabled={!canManage || busy || !prefs}
-              onClick={() => void toggleAutoStart(!(prefs?.auto_start ?? false))}
-            >
-              <span className="switch__knob" />
-            </button>
-          </div>
-          <div className="runtime-service-card__path">
-            <span className="card__label">用户态存储位置</span>
-            <code className="cell-wrap">{runtime.storage_path ?? "—"}</code>
-          </div>
-          <div className="runtime-service-card__actions">
-            <button type="button" className="button button--outline button--sm" onClick={() => setMirrorsOpen(true)}>
-              加速源设置
-            </button>
-            <button type="button" className="button button--outline button--sm" onClick={() => setProxyOpen(true)}>
-              代理设置
-            </button>
+          <div className="service-footer">
+            <div className="service-path" title={runtime.storage_path ?? undefined}>
+              <span className="card__label">存储位置</span>
+              <code>{runtime.storage_path ?? "—"}</code>
+            </div>
+            <div className="runtime-service-card__actions">
+              <button type="button" className="button button--outline button--sm" onClick={() => setMirrorsOpen(true)}>
+                加速源设置
+              </button>
+              <button type="button" className="button button--outline button--sm" onClick={() => setProxyOpen(true)}>
+                代理设置
+              </button>
+            </div>
           </div>
         </section>
       </div>
 
-      <section className="card">
-        <div className="card__head">
+      <section className="card monitor-card">
+        <div className="overview-section-head">
           <div>
             <h2 className="card__title">信息监控</h2>
-            <p className="card__hint">当前用户态运行中容器的实时资源汇总（每 3 秒采样）</p>
+            <p className="card__hint">当前用户态运行中容器的实时资源汇总 · 每 3 秒采样</p>
           </div>
-          <span className="mono muted">
-            ↓ {rates.down.toFixed(2)} KiB/s · ↑ {rates.up.toFixed(2)} KiB/s
-          </span>
+          <div className="monitor-rates mono">
+            <span className="monitor-rate"><i className="monitor-rate__dot monitor-rate__dot--down" />↓ {rates.down.toFixed(2)} KiB/s</span>
+            <span className="monitor-rate"><i className="monitor-rate__dot monitor-rate__dot--up" />↑ {rates.up.toFixed(2)} KiB/s</span>
+          </div>
         </div>
         <div className="chart-grid-layout">
-          <TrendChart title="CPU 使用率 (%)" points={history} field="cpu" unit="%" max={100} />
-          <TrendChart title="内存使用率 (%)" points={history} field="mem" unit="%" max={100} />
-          <TrendChart title="网络下载 (KiB/s)" points={history} field="net" unit="KiB/s" down />
-          <TrendChart title="网络上传 (KiB/s)" points={history} field="net" unit="KiB/s" down={false} />
+          <TrendChart title="CPU 使用率 (%)" points={history} field="cpu" unit="%" max={100} idle={idle} />
+          <TrendChart title="内存使用率 (%)" points={history} field="mem" unit="%" max={100} idle={idle} />
+          <TrendChart title="网络下载 (KiB/s)" points={history} field="net" unit="KiB/s" down idle={idle} />
+          <TrendChart title="网络上传 (KiB/s)" points={history} field="net" unit="KiB/s" down={false} idle={idle} />
         </div>
       </section>
 

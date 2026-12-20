@@ -19,27 +19,24 @@ interface ContainersShellProps {
 
 export function ContainersShell({ active, children }: ContainersShellProps) {
   return (
-    <div className="file-workspace settings-workspace">
-      <aside className="file-sidebar settings-sidebar" aria-label="容器管理分类">
-        <div className="file-sidebar__group">
-          <p className="file-sidebar__label">容器运行时</p>
-          {ENTRIES.map((entry) => {
-            const isActive = active === entry.key;
-            return (
-              <a
-                key={entry.key}
-                className={isActive ? "file-place file-place--active" : "file-place"}
-                href={containersHash(entry.key)}
-                aria-current={isActive ? "page" : undefined}
-              >
-                <Icon name={entry.icon} size={16} />
-                <span>{entry.label}</span>
-              </a>
-            );
-          })}
-        </div>
-      </aside>
-      <div className="file-main">{children}</div>
+    <div className="containers-shell">
+      <nav className="container-tabs" aria-label="容器管理分类">
+        {ENTRIES.map((entry) => {
+          const isActive = active === entry.key;
+          return (
+            <a
+              key={entry.key}
+              className={isActive ? "container-tab container-tab--active" : "container-tab"}
+              href={containersHash(entry.key)}
+              aria-current={isActive ? "page" : undefined}
+            >
+              <Icon name={entry.icon} size={15} />
+              <span>{entry.label}</span>
+            </a>
+          );
+        })}
+      </nav>
+      <div className="containers-body">{children}</div>
     </div>
   );
 }
