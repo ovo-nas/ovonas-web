@@ -105,6 +105,14 @@ export function StorePage({ appId }: StorePageProps) {
 
   const handleAction = async (action: "install" | "update" | "uninstall") => {
     if (!selected || busyAction) return;
+    if (action !== "uninstall" && !riskAccepted) {
+      setNotice({
+        tone: "warn",
+        title: "请先确认风险与 Compose",
+        message: "勾选“已阅读风险预检与最终 Compose”后再提交部署。",
+      });
+      return;
+    }
     setBusyAction(action);
     setNotice(null);
     try {
@@ -138,14 +146,6 @@ export function StorePage({ appId }: StorePageProps) {
           action === "install"
             ? `安装应用「${selected.name}」`
             : `更新应用「${selected.name}」`;
-      }
-      if (action !== "uninstall" && !riskAccepted) {
-        setNotice({
-          tone: "warn",
-          title: "请先确认风险与 Compose",
-          message: "勾选“已阅读风险预检与最终 Compose”后再提交部署。",
-        });
-        return;
       }
       const authorized = await requestReauth({
         op,
@@ -189,7 +189,12 @@ export function StorePage({ appId }: StorePageProps) {
           title: "后端未实现",
           message: "重新认证已通过，但应用部署接口尚未提供。",
           method: "POST",
-          path: ENDPOINTS.appInstall(selected.id),
+          path:
+            action === "install"
+              ? ENDPOINTS.appInstall(selected.id)
+              : action === "update"
+                ? ENDPOINTS.appUpdate(selected.id)
+                : ENDPOINTS.appUninstall(selected.id),
         });
       } else if (error instanceof ApiError) {
         setNotice({

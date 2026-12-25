@@ -536,12 +536,6 @@ export interface AppDetail extends CatalogApp {
   risks?: string[] | null;
 }
 
-export interface AppInstallRequest {
-  version?: string;
-  repository?: string;
-  commit?: string;
-}
-
 /* ------------------------------------------------------------------ *
  * 用户与用户组（§3）
  * ------------------------------------------------------------------ */

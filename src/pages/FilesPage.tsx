@@ -98,10 +98,21 @@ function compareCodePoints(left: string, right: string): number {
 const TERMINAL_TASK_STATUS = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
 
 async function waitForTaskTerminal(taskId: string): Promise<string> {
-  // 最多等待 10 分钟；任务长期卡在 queued/running 时撤销不能无限转圈。
+  // 最多等待 10 分钟；瞬时网络错误最多重试 3 次，避免撤销半途失败。
   const deadline = Date.now() + 10 * 60 * 1000;
   for (;;) {
-    const task = await getTask(taskId);
+    let task = null;
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        task = await getTask(taskId);
+        break;
+      } catch (error) {
+        lastError = error;
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
+      }
+    }
+    if (!task) throw lastError ?? new ApiError(0, "network.unreachable", "无法读取任务状态");
     if (TERMINAL_TASK_STATUS.has(task.status)) return task.status;
     if (Date.now() >= deadline) {
       throw new ApiError(0, "task.timeout", "等待后台任务超时，请检查任务状态");
@@ -131,6 +142,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
   const { items: pinnedFolders, pin: pinFolderItem, unpin: unpinFolderItem } = usePinnedFolders();
   const currentPath = normalizePath(path);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const [notice, setNotice] = useState<ActionNotice | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -311,6 +323,8 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     const targetPool = poolId ?? "";
     if (!targetPool || files.length === 0) return;
     const targetPath = currentPath;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploading(true);
     setNotice(null);
     const uploadedNames: string[] = [];
@@ -330,8 +344,16 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
     try {
       // 逐个上传，避免一次并发把 Helper 的 I/O 队列打满。
       for (const file of files) {
-        await uploadFiles(targetPool, targetPath, [file]);
+        if (controller.signal.aborted) break;
+        await uploadFiles(targetPool, targetPath, [file], controller.signal);
         uploadedNames.push(file.name);
+      }
+      if (controller.signal.aborted) {
+        const hadUploaded = uploadedNames.length > 0;
+        registerUploadUndo();
+        if (hadUploaded) void listingQuery.refetch();
+        setNotice({ tone: "info", title: "上传已取消", message: "已上传的部分文件保留，可通过撤销移除。" });
+        return;
       }
       registerUploadUndo();
       setNotice({
@@ -341,8 +363,14 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
       });
       void listingQuery.refetch();
     } catch (error) {
+      const hadUploaded = uploadedNames.length > 0;
       registerUploadUndo();
-      if (isEndpointMissing(error)) {
+      if (hadUploaded || controller.signal.aborted) {
+        void listingQuery.refetch();
+      }
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        setNotice({ tone: "info", title: "上传已取消", message: "已上传的部分文件保留，可通过撤销移除。" });
+      } else if (isEndpointMissing(error)) {
         setNotice({
           tone: "pending",
           title: "后端未实现",
@@ -364,6 +392,7 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
         setNotice({ tone: "error", title: "上传失败", message: "发生未知错误" });
       }
     } finally {
+      uploadAbortRef.current = null;
       setUploading(false);
     }
   };
@@ -1445,14 +1474,24 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
               {listingQuery.isFetching ? "刷新中…" : "刷新"}
             </button>
             {!atRoot ? (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={triggerUpload}
-                disabled={!canBrowse || uploading}
-              >
-                <Icon name="upload" size={16} /> {uploading ? "上传中…" : "上传"}
-              </button>
+              uploading ? (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => uploadAbortRef.current?.abort()}
+                >
+                  <Icon name="close" size={16} /> 取消上传
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={triggerUpload}
+                  disabled={!canBrowse || uploading}
+                >
+                  <Icon name="upload" size={16} /> 上传
+                </button>
+              )
             ) : null}
             <button
               type="button"

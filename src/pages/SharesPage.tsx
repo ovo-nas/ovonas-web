@@ -77,7 +77,7 @@ function formFromShare(share: Share): ShareFormState {
     poolId: share.pool_id,
     path: share.path,
     readOnly: share.read_only,
-    guestOk: share.guest_ok,
+    guestOk: share.protocol === "smb" ? share.guest_ok : false,
     enabled: share.enabled,
     comment: share.comment ?? "",
     nfsClients: share.nfs_clients,
@@ -178,9 +178,10 @@ export function SharesPage() {
     const isNfs = form.protocol === "nfs";
     const allowedUsers = isNfs ? [] : form.allowedUsers;
     const allowedGroups = isNfs ? [] : form.allowedGroups;
+    const guestOk = form.protocol === "smb" ? form.guestOk : false;
     if (
       form.protocol === "smb" &&
-      !form.guestOk &&
+      !guestOk &&
       allowedUsers.length === 0 &&
       allowedGroups.length === 0
     ) {
@@ -209,7 +210,7 @@ export function SharesPage() {
           name,
           path: form.path.trim().replace(/^\/+/, ""),
           read_only: form.readOnly,
-          guest_ok: form.guestOk,
+          guest_ok: guestOk,
           enabled: form.enabled,
           comment: form.comment.trim(),
           nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
@@ -224,7 +225,7 @@ export function SharesPage() {
           pool_id: form.poolId,
           path: form.path.trim().replace(/^\/+/, ""),
           read_only: form.readOnly,
-          guest_ok: form.guestOk,
+          guest_ok: guestOk,
           enabled: form.enabled,
           comment: form.comment.trim() || undefined,
           nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
@@ -339,7 +340,9 @@ export function SharesPage() {
                     <td>
                       <div className="cell-main">{share.name}</div>
                       {share.comment ? <div className="cell-sub">{share.comment}</div> : null}
-                      {share.guest_ok ? <span className="tag">允许 guest</span> : null}
+                      {share.protocol === "smb" && share.guest_ok ? (
+                        <span className="tag">允许 guest</span>
+                      ) : null}
                     </td>
                     <td>
                       <span className="tag">{PROTOCOL_LABEL[share.protocol] ?? share.protocol}</span>
@@ -360,9 +363,13 @@ export function SharesPage() {
                         <StatusBadge tone="ok">读写</StatusBadge>
                       )}
                       <div className="cell-sub">
-                        {share.allowed_users.length === 0 && share.allowed_groups.length === 0
-                          ? "所有已映射用户"
-                          : `${share.allowed_users.length} 用户 · ${share.allowed_groups.length} 组`}
+                        {share.protocol === "nfs"
+                          ? "按 NFS 客户端限制"
+                          : share.allowed_users.length === 0 && share.allowed_groups.length === 0
+                            ? share.protocol === "smb" && share.guest_ok
+                              ? "仅 guest"
+                              : "未授权"
+                            : `${share.allowed_users.length} 用户 · ${share.allowed_groups.length} 组`}
                       </div>
                     </td>
                     <td>
@@ -467,10 +474,16 @@ export function SharesPage() {
                   description: protocol.hint,
                 }))}
                 onChange={(next) =>
-                  setForm((current) => ({
-                    ...current,
-                    protocol: next as ShareProtocol,
-                  }))
+                  setForm((current) => {
+                    const protocol = next as ShareProtocol;
+                    return {
+                      ...current,
+                      protocol,
+                      guestOk: protocol === "smb" ? current.guestOk : false,
+                      allowedUsers: protocol === "nfs" ? [] : current.allowedUsers,
+                      allowedGroups: protocol === "nfs" ? [] : current.allowedGroups,
+                    };
+                  })
                 }
                 disabled={editTarget !== null}
                 ariaLabel="共享协议"
@@ -549,7 +562,8 @@ export function SharesPage() {
             <label className="checkbox">
               <input
                 type="checkbox"
-                checked={form.guestOk}
+                checked={form.protocol === "smb" && form.guestOk}
+                disabled={form.protocol !== "smb"}
                 onChange={(event) =>
                   setForm((current) => ({ ...current, guestOk: event.target.checked }))
                 }
@@ -570,7 +584,13 @@ export function SharesPage() {
 
           <div className="field-row">
             <div className="field">
-              <span>允许的用户（不选需允许 guest，否则无人可访问）</span>
+              <span>
+                {form.protocol === "nfs"
+                  ? "允许的用户（NFS 不支持按用户过滤）"
+                  : form.protocol === "smb"
+                    ? "允许的用户（不选需允许 guest，否则无人可访问）"
+                    : "允许的用户（至少选择一个用户或组）"}
+              </span>
               <div className="checkbox-list">
                 {users.length === 0 ? <span className="muted">暂无用户</span> : null}
                 {users.map((user) => (
@@ -594,7 +614,13 @@ export function SharesPage() {
               </div>
             </div>
             <div className="field">
-              <span>允许的用户组（不选需允许 guest，否则无人可访问）</span>
+              <span>
+                {form.protocol === "nfs"
+                  ? "允许的用户组（NFS 不支持按组过滤）"
+                  : form.protocol === "smb"
+                    ? "允许的用户组（不选需允许 guest，否则无人可访问）"
+                    : "允许的用户组（至少选择一个用户或组）"}
+              </span>
               <div className="checkbox-list">
                 {groups.length === 0 ? <span className="muted">暂无用户组</span> : null}
                 {groups.map((group) => (

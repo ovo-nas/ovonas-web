@@ -14,7 +14,6 @@
 import {
   ENDPOINTS,
   type AppDetail,
-  type AppInstallRequest,
   type AuditEvent,
   type CatalogApp,
   type ContainerInfo,
@@ -252,7 +251,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (ticket) headers.set("X-Ovonas-Ticket", ticket.token);
   }
 
-  const signal = options.signal ?? AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
   const url = apiPath(path);
 
   let response: Response;
@@ -269,6 +271,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
       throw new ApiError(0, "service.timeout", "请求 Core 超时");
+    }
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
     }
     throw new ApiError(
       0,
@@ -746,12 +751,14 @@ export async function uploadFiles(
   poolId: string,
   path: string,
   files: File[],
+  signal?: AbortSignal,
 ): Promise<void> {
   for (const file of files) {
     await request<void>(ENDPOINTS.fileUpload(poolId, joinLogicalPath(path, file.name)), {
       method: "PUT",
       body: file,
       headers: { "Content-Type": file.type || "application/octet-stream" },
+      signal,
       // 大文件上传可能持续数分钟甚至更久，不能使用默认 15 秒超时。
       timeoutMs: 6 * 60 * 60 * 1000,
     });
@@ -1000,11 +1007,8 @@ export async function getApp(id: string, signal?: AbortSignal): Promise<AppDetai
   return result;
 }
 
-export function installApp(id: string, payload: AppInstallRequest = {}): Promise<TaskReference> {
-  return request<TaskReference>(ENDPOINTS.appInstall(id), {
-    method: "POST",
-    body: payload,
-  });
+export function installApp(id: string): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.appInstall(id), { method: "POST" });
 }
 
 export function updateApp(id: string): Promise<TaskReference> {

@@ -341,7 +341,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
         setNotice({
           tone: "pending",
           title: "后端未实现",
-          message: "重新认证已通过，但用户组创建接口尚未提供。",
+          message: "用户组创建接口尚未提供。",
           method: "POST",
           path: ENDPOINTS.groups,
         });
@@ -697,7 +697,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                 ? "保存中…"
                 : editingUser
                   ? "保存修改"
-                  : "重新认证并创建"}
+                  : "创建"}
             </button>
           </>
         }

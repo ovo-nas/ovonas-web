@@ -30,12 +30,13 @@ interface NoticeProps {
 export function Notice({ notice, onClose }: NoticeProps) {
   const [visible, setVisible] = useState(true);
   const [progressKey, setProgressKey] = useState(0);
-  const persistent = notice.tone === "error" || notice.tone === "warn";
+  const persistent =
+    notice.tone === "error" || notice.tone === "warn" || notice.tone === "pending";
 
   useEffect(() => {
     setVisible(true);
     setProgressKey((current) => current + 1);
-    if (notice.tone === "error" || notice.tone === "warn") return;
+    if (notice.tone === "error" || notice.tone === "warn" || notice.tone === "pending") return;
     const timer = window.setTimeout(() => setVisible(false), 2000);
     return () => window.clearTimeout(timer);
   }, [notice]);

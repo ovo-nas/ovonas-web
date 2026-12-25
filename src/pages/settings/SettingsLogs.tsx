@@ -251,7 +251,7 @@ export function SettingsLogs() {
 
   const saveArchive = async () => {
     if (savingArchive) return;
-    if (archivePolicyQuery.isError || !archivePolicyQuery.data) {
+    if (archivePolicyQuery.isError || archivePolicyQuery.isFetching || !archivePolicyQuery.data) {
       setNotice({
         tone: "error",
         title: "无法保存归档设置",
@@ -627,7 +627,13 @@ export function SettingsLogs() {
               type="button"
               className="button button--outline"
               onClick={() => void archiveNow()}
-              disabled={savingArchive || archiving}
+              disabled={
+                savingArchive ||
+                archiving ||
+                archivePolicyQuery.isFetching ||
+                archivePolicyQuery.isError ||
+                !archivePolicyQuery.data
+              }
             >
               <Icon name="database" size={15} /> {archiving ? "提交中…" : "立即归档"}
             </button>
@@ -646,6 +652,7 @@ export function SettingsLogs() {
               disabled={
                 savingArchive ||
                 archiving ||
+                archivePolicyQuery.isFetching ||
                 archivePolicyQuery.isError ||
                 !archivePolicyQuery.data
               }
