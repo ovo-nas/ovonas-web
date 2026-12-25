@@ -649,7 +649,18 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
           const originalStatus = await waitForTaskTerminal(record.taskId);
           if (originalStatus !== "succeeded") continue;
           if (record.mode === "copy") {
-            await deleteFile(record.destinationPoolId, record.destination);
+            try {
+              await deleteFile(record.destinationPoolId, record.destination);
+            } catch (error) {
+              // 重试撤销时目标可能已被上一次成功删除，跳过即可。
+              if (
+                error instanceof ApiError &&
+                (error.code === "file.not_found" || error.code === "resource.not_found")
+              ) {
+                continue;
+              }
+              throw error;
+            }
           } else {
             const reference = await createFileTask(record.destinationPoolId, {
               operation: "move",
@@ -662,6 +673,9 @@ export function FilesPage({ poolId, path }: FilesPageProps) {
             if (inverseTaskId) {
               const inverseStatus = await waitForTaskTerminal(inverseTaskId);
               if (inverseStatus !== "succeeded") {
+                // 若源文件已不存在，说明该条移动在上一次失败前已经撤销成功。
+                const failedTask = await getTask(inverseTaskId);
+                if (failedTask.error?.code === "file.not_found") continue;
                 throw new ApiError(
                   0,
                   "undo.failed",
