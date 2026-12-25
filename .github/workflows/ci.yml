@@ -23,6 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # 仓库尚未提交 package-lock.json：先用 npm install，提交 lockfile 后改回 npm ci。
-      - run: npm install --no-audit --no-fund
+      # 使用 lockfile 锁定前端依赖版本。
+      - run: npm ci --no-audit --no-fund
       - run: npm run build
