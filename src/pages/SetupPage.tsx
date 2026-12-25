@@ -54,6 +54,13 @@ export function SetupPage({ onSuccess }: SetupPageProps) {
     let uid: number | undefined;
     let gid: number | undefined;
     if (uidText || gidText) {
+      if (!uidText || !gidText) {
+        setError({
+          code: "request.validation_failed",
+          message: "宿主机 UID/GID 需同时填写或同时留空",
+        });
+        return;
+      }
       const uidValue = Number(uidText);
       const gidValue = Number(gidText);
       if (!Number.isInteger(uidValue) || uidValue < 1000 || uidValue > 60000) {

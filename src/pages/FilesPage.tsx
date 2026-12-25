@@ -98,9 +98,14 @@ function compareCodePoints(left: string, right: string): number {
 const TERMINAL_TASK_STATUS = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
 
 async function waitForTaskTerminal(taskId: string): Promise<string> {
+  // 最多等待 10 分钟；任务长期卡在 queued/running 时撤销不能无限转圈。
+  const deadline = Date.now() + 10 * 60 * 1000;
   for (;;) {
     const task = await getTask(taskId);
     if (TERMINAL_TASK_STATUS.has(task.status)) return task.status;
+    if (Date.now() >= deadline) {
+      throw new ApiError(0, "task.timeout", "等待后台任务超时，请检查任务状态");
+    }
     await new Promise((resolve) => window.setTimeout(resolve, 500));
   }
 }

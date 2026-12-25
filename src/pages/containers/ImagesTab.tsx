@@ -112,7 +112,9 @@ export function ImagesTab({ user }: Props) {
                 <div className="container-card__body">
                   <div className="container-card__title-row">
                     <strong className="mono">{image.tags.length > 0 ? image.tags.join(", ") : "<无标签>"}</strong>
-                    {image.tags.length > 0 ? <span className="tag">latest</span> : null}
+                    {image.tags.length > 1 ? (
+                      <span className="tag">{image.tags.length} 个标签</span>
+                    ) : null}
                   </div>
                   <div className="container-card__meta">
                     <span className="mono" title={image.id}>{shortId(image.id)}</span>

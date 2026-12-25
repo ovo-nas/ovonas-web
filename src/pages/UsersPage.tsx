@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
+  addGroupMember,
   createGroup,
   createUser,
   deleteUser,
@@ -10,6 +11,7 @@ import {
   isEndpointMissing,
   listGroups,
   listUsers,
+  removeGroupMember,
   updateUser,
 } from "../api/client";
 import {
@@ -96,6 +98,9 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [groupForm, setGroupForm] = useState<GroupFormState>(emptyGroupForm);
   const [groupError, setGroupError] = useState<FormError | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [memberGroupId, setMemberGroupId] = useState<number | null>(null);
+  const [memberBusyId, setMemberBusyId] = useState<number | null>(null);
+  const [memberError, setMemberError] = useState<FormError | null>(null);
 
   const [deleteUserTarget, setDeleteUserTarget] = useState<NasUser | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -322,15 +327,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     setCreatingGroup(true);
     setGroupError(null);
     try {
-      const authorized = await requestReauth({
-        op: "group.create",
-        target: name,
-        actionLabel: `创建用户组「${name}」`,
-        summary: <>{gid ? `GID ${gid}` : "GID 由系统分配"}</>,
-        digest: { name, gid: gid ? Number(gid) : null },
-      });
-      if (!authorized) return;
-
       await createGroup({
         name,
         gid: gid ? Number(gid) : undefined,
@@ -359,6 +355,28 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     }
   };
 
+  const toggleGroupMember = async (groupId: number, userId: number, inGroup: boolean) => {
+    if (memberBusyId !== null) return;
+    setMemberBusyId(userId);
+    setMemberError(null);
+    try {
+      if (inGroup) {
+        await removeGroupMember(groupId, userId);
+      } else {
+        await addGroupMember(groupId, userId);
+      }
+      await groupsQuery.refetch();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setMemberError({ code: error.code, message: error.message, detail: error.detail });
+      } else {
+        setMemberError({ code: "internal.error", message: "更新组成员失败" });
+      }
+    } finally {
+      setMemberBusyId(null);
+    }
+  };
+
   const handleDeleteUser = async () => {
     if (!deleteUserTarget || deleteBusy) return;
     const target = deleteUserTarget;
@@ -367,7 +385,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
     try {
       const authorized = await requestReauth({
         op: "user.delete",
-        target: target.username,
+        target: `user:${target.id}`,
         actionLabel: `删除用户「${target.username}」`,
         summary: (
           <>
@@ -613,6 +631,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                   <th>名称</th>
                   <th>GID</th>
                   <th>成员</th>
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -627,6 +646,18 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                           {group.members.map((member) => member.username).join(", ")}
                         </div>
                       ) : null}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button button--outline button--sm"
+                        onClick={() => {
+                          setMemberError(null);
+                          setMemberGroupId(group.id);
+                        }}
+                      >
+                        管理成员
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -881,6 +912,102 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
           </>
         ) : null}
       </ConfirmDialog>
+
+      {(() => {
+        const group = (groupsQuery.data ?? []).find((item) => item.id === memberGroupId);
+        const users = usersQuery.data ?? [];
+        const memberIds = new Set(group?.members.map((member) => member.id) ?? []);
+        return (
+          <Modal
+            open={memberGroupId !== null}
+            onClose={() => {
+              if (memberBusyId === null) {
+                setMemberGroupId(null);
+                setMemberError(null);
+              }
+            }}
+            title={group ? `管理组成员 · ${group.name}` : "管理组成员"}
+            subtitle="组成员会应用到以该组授权的文件共享"
+            size="md"
+            footer={
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => {
+                  setMemberGroupId(null);
+                  setMemberError(null);
+                }}
+                disabled={memberBusyId !== null}
+              >
+                完成
+              </button>
+            }
+          >
+            <div className="stack">
+              {memberError ? (
+                <div className="alert alert--error" role="alert">
+                  <strong>{memberError.message}</strong>
+                  <p className="mono">{memberError.code}</p>
+                  {memberError.detail ? <p className="muted">{memberError.detail}</p> : null}
+                </div>
+              ) : null}
+              {!group ? (
+                <p className="muted">用户组不存在或已被删除。</p>
+              ) : users.length === 0 ? (
+                <p className="muted">还没有可加入组的用户。</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data">
+                    <thead>
+                      <tr>
+                        <th>用户</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.map((user) => {
+                        const inGroup = memberIds.has(user.id);
+                        return (
+                          <tr key={user.id}>
+                            <td className="cell-main">
+                              {user.username}
+                              {user.display_name ? (
+                                <div className="cell-sub">{user.display_name}</div>
+                              ) : null}
+                            </td>
+                            <td>
+                              {inGroup ? (
+                                <span className="tag tag--ok">已在组中</span>
+                              ) : (
+                                <span className="muted">未加入</span>
+                              )}
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="button button--outline button--sm"
+                                disabled={memberBusyId !== null}
+                                onClick={() => void toggleGroupMember(group.id, user.id, inGroup)}
+                              >
+                                {memberBusyId === user.id
+                                  ? "处理中…"
+                                  : inGroup
+                                    ? "移出"
+                                    : "加入"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </Modal>
+        );
+      })()}
 
     </div>
   );

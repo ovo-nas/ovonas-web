@@ -4,8 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ApiError,
   clearAuditLogs,
+  getAuditArchivePolicy,
   isEndpointMissing,
   queryAuditEvents,
+  runAuditArchive,
+  updateAuditArchivePolicy,
 } from "../../api/client";
 import { ENDPOINTS, type AuditEvent } from "../../api/endpoints";
 import { Icon } from "../../components/Icon";
@@ -18,6 +21,7 @@ import {
   TableSkeleton,
 } from "../../components/PageState";
 import { useReauth } from "../../components/ReauthProvider";
+import { useTaskTips } from "../../components/TaskTipsProvider";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { formatDateTime } from "../../lib/format";
@@ -95,37 +99,44 @@ const ACTION_LABELS: Record<string, string> = {
   "runtime.install": "安装运行时",
   "task.recover": "恢复中断任务",
   "audit.clear": "清空审计日志",
+  "audit.archive": "归档审计日志",
+  "audit.archive.policy": "修改归档策略",
+  "audit.archive.request": "请求审计归档",
 };
 
 interface ArchiveSettings {
   enabled: boolean;
   bySize: boolean;
-  sizeThreshold: string;
+  sizeThresholdMb: number;
   byAge: boolean;
-  ageThreshold: string;
-  savePath: string;
+  ageThresholdDays: number;
+  keepArchives: number;
 }
 
-const ARCHIVE_KEY = "ovonas.audit.archive.v1";
 const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = {
   enabled: false,
   bySize: true,
-  sizeThreshold: "100MB",
+  sizeThresholdMb: 100,
   byAge: false,
-  ageThreshold: "30d",
-  savePath: "/var/lib/ovonas/backups/audit",
+  ageThresholdDays: 30,
+  keepArchives: 7,
 };
 
-function loadArchiveSettings(): ArchiveSettings {
-  try {
-    const raw = window.localStorage.getItem(ARCHIVE_KEY);
-    if (!raw) return DEFAULT_ARCHIVE_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<ArchiveSettings>;
-    return { ...DEFAULT_ARCHIVE_SETTINGS, ...parsed };
-  } catch {
-    return DEFAULT_ARCHIVE_SETTINGS;
-  }
+function archiveDraftFromPolicy(
+  policy: Awaited<ReturnType<typeof getAuditArchivePolicy>> | undefined,
+): ArchiveSettings {
+  if (!policy) return DEFAULT_ARCHIVE_SETTINGS;
+  return {
+    enabled: policy.enabled,
+    bySize: policy.by_size,
+    sizeThresholdMb: policy.size_threshold_mb,
+    byAge: policy.by_age,
+    ageThresholdDays: policy.age_threshold_days,
+    keepArchives: policy.keep_archives,
+  };
 }
+
+const ARCHIVE_TARGET = "audit/archive";
 
 function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action;
@@ -176,6 +187,7 @@ function buildPages(current: number, total: number): (number | "left" | "right")
 
 export function SettingsLogs() {
   const { requestReauth } = useReauth();
+  const { trackTask } = useTaskTips();
   const [outcome, setOutcome] = useState("");
   const [module, setModule] = useState("");
   const [page, setPage] = useState(1);
@@ -185,9 +197,15 @@ export function SettingsLogs() {
   const [clearing, setClearing] = useState(false);
 
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [archiveSettings, setArchiveSettings] =
-    useState<ArchiveSettings>(loadArchiveSettings);
-  const [archiveDraft, setArchiveDraft] = useState<ArchiveSettings>(loadArchiveSettings);
+  const [archiveDraft, setArchiveDraft] = useState<ArchiveSettings>(DEFAULT_ARCHIVE_SETTINGS);
+  const [savingArchive, setSavingArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+
+  const archivePolicyQuery = useQuery({
+    queryKey: ["audit", "archive", "policy"],
+    queryFn: ({ signal }) => getAuditArchivePolicy(signal),
+    retry: false,
+  });
 
   const auditQuery = useQuery({
     queryKey: ["audit", page, pageSize, outcome, module],
@@ -213,19 +231,105 @@ export function SettingsLogs() {
   }, [page, totalPages]);
 
   const openArchive = () => {
-    setArchiveDraft(archiveSettings);
+    setArchiveDraft(archiveDraftFromPolicy(archivePolicyQuery.data));
     setArchiveOpen(true);
+    void archivePolicyQuery.refetch();
   };
 
-  const saveArchive = () => {
-    setArchiveSettings(archiveDraft);
-    try {
-      window.localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archiveDraft));
-    } catch {
-      // 存储不可用时仍保留当前页面设置。
+  const saveArchive = async () => {
+    if (savingArchive) return;
+    if (archiveDraft.enabled && !archiveDraft.bySize && !archiveDraft.byAge) {
+      setNotice({
+        tone: "error",
+        title: "无法保存归档设置",
+        message: "启用自动归档时至少选择一种归档条件。",
+      });
+      return;
     }
-    setArchiveOpen(false);
-    setNotice({ tone: "ok", title: "归档设置已保存" });
+    setSavingArchive(true);
+    setNotice(null);
+    try {
+      const plan = { action: "audit.archive.policy" };
+      const digest = await operationDigest("audit.archive", ARCHIVE_TARGET, plan);
+      const authorized = await requestReauth({
+        op: "audit.archive",
+        target: ARCHIVE_TARGET,
+        actionLabel: "修改审计归档策略",
+        summary: archiveDraft.enabled
+          ? "保存自动归档条件与保留份数"
+          : "关闭自动归档",
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      await updateAuditArchivePolicy({
+        enabled: archiveDraft.enabled,
+        by_size: archiveDraft.bySize,
+        size_threshold_mb: archiveDraft.sizeThresholdMb,
+        by_age: archiveDraft.byAge,
+        age_threshold_days: archiveDraft.ageThresholdDays,
+        keep_archives: archiveDraft.keepArchives,
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      await archivePolicyQuery.refetch();
+      setArchiveOpen(false);
+      setNotice({ tone: "ok", title: "归档设置已保存" });
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        title: "保存归档设置失败",
+        message:
+          error instanceof ApiError
+            ? `${error.message}（${error.code}）`
+            : "请稍后重试。",
+      });
+    } finally {
+      setSavingArchive(false);
+    }
+  };
+
+  const archiveNow = async () => {
+    if (archiving) return;
+    setArchiving(true);
+    setNotice(null);
+    try {
+      const plan = { action: "audit.archive.run" };
+      const digest = await operationDigest("audit.archive", ARCHIVE_TARGET, plan);
+      const authorized = await requestReauth({
+        op: "audit.archive",
+        target: ARCHIVE_TARGET,
+        actionLabel: "立即归档审计日志",
+        summary:
+          "将当前全部可查询审计事件导出为归档文件并从审计表删除；追加式 JSONL 留痕文件保留。",
+        digest: plan,
+        operationDigest: digest,
+      });
+      if (!authorized) return;
+      const result = await runAuditArchive({
+        ticket: authorized.token,
+        operation_digest: digest,
+      });
+      const taskId = result.task_id ?? result.task?.id;
+      if (taskId) trackTask(taskId);
+      setArchiveOpen(false);
+      setNotice({
+        tone: "ok",
+        title: "归档任务已提交",
+        message: "完成后可在审计日志中查看归档记录。",
+      });
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        title: "提交归档任务失败",
+        message:
+          error instanceof ApiError
+            ? `${error.message}（${error.code}）`
+            : "请稍后重试。",
+      });
+    } finally {
+      setArchiving(false);
+    }
   };
 
   const handleClear = async () => {
@@ -492,28 +596,49 @@ export function SettingsLogs() {
 
       <Modal
         open={archiveOpen}
-        onClose={() => setArchiveOpen(false)}
+        onClose={() => {
+          if (!savingArchive && !archiving) setArchiveOpen(false);
+        }}
         title="归档设置"
         footer={
           <>
             <button
               type="button"
               className="button button--outline"
+              onClick={() => void archiveNow()}
+              disabled={savingArchive || archiving}
+            >
+              <Icon name="database" size={15} /> {archiving ? "提交中…" : "立即归档"}
+            </button>
+            <button
+              type="button"
+              className="button button--outline"
               onClick={() => setArchiveOpen(false)}
+              disabled={savingArchive || archiving}
             >
               取消
             </button>
             <button
               type="button"
               className="button button--solid"
-              onClick={saveArchive}
+              onClick={() => void saveArchive()}
+              disabled={savingArchive || archiving}
             >
-              保存
+              {savingArchive ? "保存中…" : "保存"}
             </button>
           </>
         }
       >
         <div className="stack archive-settings">
+          {archivePolicyQuery.isError ? (
+            <div className="alert alert--warn" role="status">
+              无法读取服务端归档策略，当前显示默认值：{" "}
+              {archivePolicyQuery.error instanceof ApiError
+                ? archivePolicyQuery.error.message
+                : "请稍后重试。"}
+            </div>
+          ) : null}
+
           <label className="checkbox">
             <input
               type="checkbox"
@@ -545,19 +670,19 @@ export function SettingsLogs() {
               <span>数据量超过</span>
             </label>
             <Select
-              value={archiveDraft.sizeThreshold}
+              value={String(archiveDraft.sizeThresholdMb)}
               disabled={!archiveDraft.enabled || !archiveDraft.bySize}
               options={[
-                { value: "10MB", label: "10 MB" },
-                { value: "50MB", label: "50 MB" },
-                { value: "100MB", label: "100 MB" },
-                { value: "500MB", label: "500 MB" },
-                { value: "1GB", label: "1 GB" },
+                { value: "10", label: "10 MB" },
+                { value: "50", label: "50 MB" },
+                { value: "100", label: "100 MB" },
+                { value: "500", label: "500 MB" },
+                { value: "1024", label: "1 GB" },
               ]}
               onChange={(next) =>
                 setArchiveDraft((current) => ({
                   ...current,
-                  sizeThreshold: next,
+                  sizeThresholdMb: Number(next),
                 }))
               }
               ariaLabel="日志大小阈值"
@@ -577,18 +702,18 @@ export function SettingsLogs() {
               <span>时间早于</span>
             </label>
             <Select
-              value={archiveDraft.ageThreshold}
+              value={String(archiveDraft.ageThresholdDays)}
               disabled={!archiveDraft.enabled || !archiveDraft.byAge}
               options={[
-                { value: "7d", label: "7 天前" },
-                { value: "30d", label: "30 天前" },
-                { value: "90d", label: "90 天前" },
-                { value: "365d", label: "1 年前" },
+                { value: "7", label: "7 天前" },
+                { value: "30", label: "30 天前" },
+                { value: "90", label: "90 天前" },
+                { value: "365", label: "1 年前" },
               ]}
               onChange={(next) =>
                 setArchiveDraft((current) => ({
                   ...current,
-                  ageThreshold: next,
+                  ageThresholdDays: Number(next),
                 }))
               }
               ariaLabel="日志时间阈值"
@@ -596,20 +721,47 @@ export function SettingsLogs() {
           </div>
 
           <label className="field">
-            <span>保存位置</span>
-            <input
-              value={archiveDraft.savePath}
-              onChange={(event) =>
+            <span>归档保留份数</span>
+            <Select
+              value={String(archiveDraft.keepArchives)}
+              options={[
+                { value: "3", label: "保留最近 3 份" },
+                { value: "5", label: "保留最近 5 份" },
+                { value: "7", label: "保留最近 7 份" },
+                { value: "14", label: "保留最近 14 份" },
+                { value: "30", label: "保留最近 30 份" },
+              ]}
+              onChange={(next) =>
                 setArchiveDraft((current) => ({
                   ...current,
-                  savePath: event.target.value,
+                  keepArchives: Number(next),
                 }))
               }
-              placeholder="/var/lib/ovonas/backups/audit"
-              className="mono"
-              autoComplete="off"
+              ariaLabel="归档保留份数"
             />
           </label>
+
+          <label className="field">
+            <span>保存位置（服务端固定目录）</span>
+            <input
+              value={
+                archivePolicyQuery.data?.archive_dir ?? "/var/lib/ovonas/backups/audit"
+              }
+              readOnly
+              className="mono"
+              aria-label="归档保存位置"
+            />
+          </label>
+
+          {archivePolicyQuery.data?.last_archive ? (
+            <p className="muted">
+              上次归档：{formatDateTime(archivePolicyQuery.data.last_archive.created_at)} ·{" "}
+              {archivePolicyQuery.data.last_archive.rows_count} 条 ·{" "}
+              {archivePolicyQuery.data.last_archive.file_name}
+            </p>
+          ) : (
+            <p className="muted">尚无归档记录。归档文件不会在这里提供下载或删除入口。</p>
+          )}
         </div>
       </Modal>
     </div>

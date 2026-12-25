@@ -609,6 +609,50 @@ export interface CreateGroupRequest {
 }
 
 /* ------------------------------------------------------------------ *
+ * 审计归档
+ * ------------------------------------------------------------------ */
+
+export interface AuditArchiveRecord {
+  id: string;
+  created_at: string;
+  file_name: string;
+  from_at?: string | null;
+  to_at: string;
+  rows_count: number;
+  bytes: number;
+  sha256: string;
+  trigger: "manual" | "age" | "size" | string;
+}
+
+export interface AuditArchivePolicyData {
+  enabled: boolean;
+  by_size: boolean;
+  size_threshold_mb: number;
+  by_age: boolean;
+  age_threshold_days: number;
+  keep_archives: number;
+  updated_at?: string | null;
+  archive_dir: string;
+  last_archive?: AuditArchiveRecord | null;
+}
+
+export interface AuditArchivePolicyUpdate {
+  enabled: boolean;
+  by_size: boolean;
+  size_threshold_mb: number;
+  by_age: boolean;
+  age_threshold_days: number;
+  keep_archives: number;
+  ticket?: string;
+  operation_digest?: string;
+}
+
+export interface AuditArchiveList {
+  items: AuditArchiveRecord[];
+  total: number;
+}
+
+/* ------------------------------------------------------------------ *
  * 依赖检查与审计（§10 / §13）
  * ------------------------------------------------------------------ */
 
@@ -690,12 +734,11 @@ export type ReauthOperation =
   | "config.restore"
   | "file.delete"
   | "file.purge"
-  /** 以下三类为界面需要、后端尚待加入 OperationKind 的用户管理操作。 */
   | "user.create"
+  | "user.update"
   | "user.delete"
-  | "group.create"
-  | "group.delete"
-  | "audit.clear";
+  | "audit.clear"
+  | "audit.archive";
 
 export interface ReauthRequest {
   /** 宿主机用户名；缺省时后端使用当前登录名。 */
@@ -813,6 +856,9 @@ export const ENDPOINTS = {
   auditLegacy: (limit: number) => `/audit?limit=${limit}`,
   auditQuery: (query: string) => `/audit/events?${query}`,
   auditClear: "/audit/clear",
+  auditArchivePolicy: "/audit/archive/policy",
+  auditArchives: "/audit/archive/archives",
+  auditArchiveRun: "/audit/archive/run",
 
   /* 存储 */
   storageDevices: "/storage/devices",
@@ -893,6 +939,8 @@ export const ENDPOINTS = {
   user: (id: number | string) => `/users/${enc(String(id))}`,
   groups: "/groups",
   group: (id: number | string) => `/groups/${enc(String(id))}`,
+  groupMember: (id: number | string, userId: number | string) =>
+    `/groups/${enc(String(id))}/members/${enc(String(userId))}`,
 } as const;
 
 /** 审计接口的备用路径，空状态里一并展示。 */

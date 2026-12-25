@@ -175,15 +175,29 @@ export function SharesPage() {
       setFormError({ code: "request.validation_failed", message: "请填写 NFS 客户端地址或 CIDR" });
       return;
     }
+    const isNfs = form.protocol === "nfs";
+    const allowedUsers = isNfs ? [] : form.allowedUsers;
+    const allowedGroups = isNfs ? [] : form.allowedGroups;
     if (
       form.protocol === "smb" &&
       !form.guestOk &&
-      form.allowedUsers.length === 0 &&
-      form.allowedGroups.length === 0
+      allowedUsers.length === 0 &&
+      allowedGroups.length === 0
     ) {
       setFormError({
         code: "request.validation_failed",
         message: "请选择允许的用户/用户组，或明确勾选允许 guest",
+      });
+      return;
+    }
+    if (
+      (form.protocol === "webdav" || form.protocol === "ftp") &&
+      allowedUsers.length === 0 &&
+      allowedGroups.length === 0
+    ) {
+      setFormError({
+        code: "request.validation_failed",
+        message: "请至少选择一个允许的用户或用户组",
       });
       return;
     }
@@ -199,8 +213,8 @@ export function SharesPage() {
           enabled: form.enabled,
           comment: form.comment.trim(),
           nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
-          allowed_users: form.allowedUsers,
-          allowed_groups: form.allowedGroups,
+          allowed_users: allowedUsers,
+          allowed_groups: allowedGroups,
         });
         setNotice({ tone: "ok", title: "共享已更新", message: `已保存 ${name} 的配置，协议服务已重新应用。` });
       } else {
@@ -214,8 +228,8 @@ export function SharesPage() {
           enabled: form.enabled,
           comment: form.comment.trim() || undefined,
           nfs_clients: form.protocol === "nfs" ? form.nfsClients.trim() : undefined,
-          allowed_users: form.allowedUsers,
-          allowed_groups: form.allowedGroups,
+          allowed_users: allowedUsers,
+          allowed_groups: allowedGroups,
         });
         setNotice({ tone: "ok", title: "共享已创建", message: "协议服务会在保存后自动应用配置。" });
       }
@@ -564,6 +578,7 @@ export function SharesPage() {
                     <input
                       type="checkbox"
                       checked={form.allowedUsers.includes(user.id)}
+                      disabled={form.protocol === "nfs"}
                       onChange={(event) =>
                         setForm((current) => ({
                           ...current,
@@ -587,6 +602,7 @@ export function SharesPage() {
                     <input
                       type="checkbox"
                       checked={form.allowedGroups.includes(group.id)}
+                      disabled={form.protocol === "nfs"}
                       onChange={(event) =>
                         setForm((current) => ({
                           ...current,

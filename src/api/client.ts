@@ -70,6 +70,9 @@ import {
   type StorageAlert,
   type StorageExpandRequest,
   type WipeDeviceRequest,
+  type AuditArchiveList,
+  type AuditArchivePolicyData,
+  type AuditArchivePolicyUpdate,
 } from "./endpoints";
 import { describeProblem } from "./messages";
 import type {
@@ -749,6 +752,8 @@ export async function uploadFiles(
       method: "PUT",
       body: file,
       headers: { "Content-Type": file.type || "application/octet-stream" },
+      // 大文件上传可能持续数分钟甚至更久，不能使用默认 15 秒超时。
+      timeoutMs: 6 * 60 * 60 * 1000,
     });
   }
 }
@@ -1052,6 +1057,14 @@ export function createGroup(payload: CreateGroupRequest): Promise<NasGroup> {
   return request<NasGroup>(ENDPOINTS.groups, { method: "POST", body: payload });
 }
 
+export function addGroupMember(groupId: number | string, userId: number | string): Promise<void> {
+  return request<void>(ENDPOINTS.groupMember(groupId, userId), { method: "POST" });
+}
+
+export function removeGroupMember(groupId: number | string, userId: number | string): Promise<void> {
+  return request<void>(ENDPOINTS.groupMember(groupId, userId), { method: "DELETE" });
+}
+
 
 /* ------------------------------------------------------------------ *
  * 依赖检查 / 审计
@@ -1134,6 +1147,40 @@ export async function clearAuditLogs(payload: {
     body: payload,
   });
   return typeof result?.removed === "number" ? result.removed : 0;
+}
+
+export function getAuditArchivePolicy(signal?: AbortSignal): Promise<AuditArchivePolicyData> {
+  return request<AuditArchivePolicyData>(ENDPOINTS.auditArchivePolicy, { signal });
+}
+
+export function updateAuditArchivePolicy(
+  payload: AuditArchivePolicyUpdate,
+): Promise<AuditArchivePolicyData> {
+  return request<AuditArchivePolicyData>(ENDPOINTS.auditArchivePolicy, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function listAuditArchives(
+  limit = 50,
+  offset = 0,
+  signal?: AbortSignal,
+): Promise<AuditArchiveList> {
+  return request<AuditArchiveList>(
+    `${ENDPOINTS.auditArchives}?limit=${limit}&offset=${offset}`,
+    { signal },
+  );
+}
+
+export function runAuditArchive(payload: {
+  ticket: string;
+  operation_digest: string;
+}): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.auditArchiveRun, {
+    method: "POST",
+    body: payload,
+  });
 }
 
 /** 暴露给界面的列表响应形状（仅类型用途）。 */

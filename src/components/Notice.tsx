@@ -26,14 +26,16 @@ interface NoticeProps {
   onClose?: () => void;
 }
 
-/** 右下角操作提示：约 2 秒读条后自动消失。 */
+/** 右下角操作提示：成功/信息约 2 秒读条后自动消失；错误与警告保持可见。 */
 export function Notice({ notice, onClose }: NoticeProps) {
   const [visible, setVisible] = useState(true);
   const [progressKey, setProgressKey] = useState(0);
+  const persistent = notice.tone === "error" || notice.tone === "warn";
 
   useEffect(() => {
     setVisible(true);
     setProgressKey((current) => current + 1);
+    if (notice.tone === "error" || notice.tone === "warn") return;
     const timer = window.setTimeout(() => setVisible(false), 2000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -72,7 +74,9 @@ export function Notice({ notice, onClose }: NoticeProps) {
           <Icon name="close" size={16} />
         </button>
       ) : null}
-      <span key={progressKey} className="notice__progress" aria-hidden="true" />
+      {!persistent ? (
+        <span key={progressKey} className="notice__progress" aria-hidden="true" />
+      ) : null}
     </div>
   );
 }
