@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   ApiError,
@@ -54,6 +54,7 @@ function initialOf(name: string): string {
 }
 
 export function StorePage({ appId }: StorePageProps) {
+  const queryClient = useQueryClient();
   const { requestReauth } = useReauth();
   const { trackTask } = useTaskTips();
   const [query, setQuery] = useState("");
@@ -77,7 +78,7 @@ export function StorePage({ appId }: StorePageProps) {
 
   useEffect(() => {
     setRiskAccepted(false);
-  }, [appId]);
+  }, [appId, detailQuery.data?.compose_sha256]);
 
   const apps = appsQuery.data ?? [];
   const categories = useMemo(() => appCategories(apps), [apps]);
@@ -116,8 +117,23 @@ export function StorePage({ appId }: StorePageProps) {
     setBusyAction(action);
     setNotice(null);
     try {
-      // 安装/更新使用刚读取的详情中的 compose.yaml 摘要；若详情缓存为空立即重新读取。
+      // 安装/更新使用刚读取的详情中的 compose.yaml 摘要；若详情与预览不一致，
+      // 先刷新界面并要求用户重新确认，避免“确认旧 Compose、部署新 Compose”。
       const detail = await getApp(selected.id);
+      if (
+        action !== "uninstall" &&
+        detailQuery.data?.compose_sha256 !== detail.compose_sha256
+      ) {
+        queryClient.setQueryData(["apps", selected.id], detail);
+        setRiskAccepted(false);
+        void detailQuery.refetch();
+        setNotice({
+          tone: "warn",
+          title: "应用 Compose 已更新",
+          message: "已刷新应用详情，请重新阅读风险预检与最终 Compose 后再确认。",
+        });
+        return;
+      }
       const target = `app:${selected.id}`;
       let plan: Record<string, string>;
       let op: string;
