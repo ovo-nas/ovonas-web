@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -7,6 +7,8 @@ import {
   installApp,
   isEndpointMissing,
   listApps,
+  uninstallApp,
+  updateApp,
 } from "../api/client";
 import { ENDPOINTS, type CatalogApp } from "../api/endpoints";
 import { Icon } from "../components/Icon";
@@ -21,6 +23,7 @@ import {
 } from "../components/PageState";
 import { useReauth } from "../components/ReauthProvider";
 import { useTaskTips } from "../components/TaskTipsProvider";
+import { appDeployPlan, appUninstallPlan } from "../lib/digest";
 import { formatDateTime } from "../lib/format";
 import { navigate, storeHash } from "../routes";
 
@@ -56,7 +59,8 @@ export function StorePage({ appId }: StorePageProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
-  const [installing, setInstalling] = useState(false);
+  const [busyAction, setBusyAction] = useState<"install" | "update" | "uninstall" | null>(null);
+  const [riskAccepted, setRiskAccepted] = useState(false);
 
   const appsQuery = useQuery({
     queryKey: ["apps"],
@@ -70,6 +74,10 @@ export function StorePage({ appId }: StorePageProps) {
     enabled: Boolean(appId),
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
+
+  useEffect(() => {
+    setRiskAccepted(false);
+  }, [appId]);
 
   const apps = appsQuery.data ?? [];
   const categories = useMemo(() => appCategories(apps), [apps]);
@@ -95,40 +103,83 @@ export function StorePage({ appId }: StorePageProps) {
     navigate(storeHash());
   };
 
-  const handleInstall = async () => {
-    if (!selected || installing) return;
-    setInstalling(true);
+  const handleAction = async (action: "install" | "update" | "uninstall") => {
+    if (!selected || busyAction) return;
+    setBusyAction(action);
     setNotice(null);
     try {
+      // 安装/更新使用刚读取的详情中的 compose.yaml 摘要；若详情缓存为空立即重新读取。
+      const detail = await getApp(selected.id);
+      const target = `app:${selected.id}`;
+      let plan: Record<string, string>;
+      let op: string;
+      let actionLabel: string;
+      if (action === "uninstall") {
+        if (!detail.project) {
+          throw new ApiError(0, "app.compose_rejected", "应用缺少固定 Compose 项目名，无法卸载");
+        }
+        plan = appUninstallPlan(selected.id, detail.project);
+        op = "app.uninstall";
+        actionLabel = `卸载应用「${selected.name}」`;
+      } else {
+        if (!detail.compose_sha256) {
+          throw new ApiError(0, "app.compose_rejected", "返回的应用详情缺少 Compose 摘要");
+        }
+        plan = appDeployPlan(
+          action,
+          selected.id,
+          detail.version,
+          detail.repository,
+          detail.commit,
+          detail.compose_sha256,
+        );
+        op = action === "install" ? "app.install" : "app.update";
+        actionLabel =
+          action === "install"
+            ? `安装应用「${selected.name}」`
+            : `更新应用「${selected.name}」`;
+      }
+      if (action !== "uninstall" && !riskAccepted) {
+        setNotice({
+          tone: "warn",
+          title: "请先确认风险与 Compose",
+          message: "勾选“已阅读风险预检与最终 Compose”后再提交部署。",
+        });
+        return;
+      }
       const authorized = await requestReauth({
-        op: "app.install",
-        target: selected.id,
-        actionLabel: `安装应用「${selected.name}」`,
-        summary: (
-          <>
-            {selected.version ? `版本 ${selected.version}` : "未指定版本"}
-            {selected.repository ? ` · 仓库 ${selected.repository}` : ""}
-          </>
-        ),
-        digest: {
-          app_id: selected.id,
-          version: selected.version ?? null,
-          repository: selected.repository ?? null,
-          commit: selected.commit ?? null,
-        },
+        op,
+        target,
+        actionLabel,
+        summary:
+          action === "uninstall" ? (
+            <>
+              将停止并删除应用容器与项目目录；命名卷中的持久化数据保留。
+              {detail.project ? ` · 项目 ${detail.project}` : ""}
+            </>
+          ) : (
+            <>
+              {detail.version ? `版本 ${detail.version}` : "未指定版本"}
+              {detail.commit ? ` · Commit ${detail.commit}` : ""}
+              {detail.compose_sha256 ? ` · Compose ${detail.compose_sha256.slice(0, 12)}…` : ""}
+            </>
+          ),
+        digest: plan,
       });
       if (!authorized) return;
 
-      const result = await installApp(selected.id, {
-        version: selected.version ?? undefined,
-        repository: selected.repository ?? undefined,
-        commit: selected.commit ?? undefined,
-      });
+      const result =
+        action === "install"
+          ? await installApp(selected.id)
+          : action === "update"
+            ? await updateApp(selected.id)
+            : await uninstallApp(selected.id);
       if (result.task_id) {
         trackTask(result.task_id);
       } else {
-        setNotice({ tone: "ok", title: "安装任务已提交", message: "任务已进入队列。" });
+        setNotice({ tone: "ok", title: "任务已提交", message: "任务已进入队列。" });
       }
+      setRiskAccepted(false);
       void appsQuery.refetch();
       void detailQuery.refetch();
     } catch (error) {
@@ -136,14 +187,14 @@ export function StorePage({ appId }: StorePageProps) {
         setNotice({
           tone: "pending",
           title: "后端未实现",
-          message: "重新认证已通过，但应用安装接口尚未提供。",
+          message: "重新认证已通过，但应用部署接口尚未提供。",
           method: "POST",
           path: ENDPOINTS.appInstall(selected.id),
         });
       } else if (error instanceof ApiError) {
         setNotice({
           tone: "error",
-          title: "安装失败",
+          title: "应用操作失败",
           message: (
             <>
               {error.message} <span className="mono">({error.code})</span>
@@ -152,10 +203,10 @@ export function StorePage({ appId }: StorePageProps) {
           ),
         });
       } else {
-        setNotice({ tone: "error", title: "安装失败", message: "发生未知错误" });
+        setNotice({ tone: "error", title: "应用操作失败", message: "发生未知错误" });
       }
     } finally {
-      setInstalling(false);
+      setBusyAction(null);
     }
   };
 
@@ -313,14 +364,35 @@ export function StorePage({ appId }: StorePageProps) {
             <button type="button" className="button button--outline" onClick={closeDrawer}>
               关闭
             </button>
-            <button
-              type="button"
-              className="button button--solid"
-              onClick={() => void handleInstall()}
-              disabled={!selected || installing || selected.installed === true}
-            >
-              {selected?.installed ? "已安装" : installing ? "提交中…" : "安装（需要重新认证）"}
-            </button>
+            {selected?.installed ? (
+              <>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => void handleAction("uninstall")}
+                  disabled={busyAction !== null}
+                >
+                  {busyAction === "uninstall" ? "提交中…" : "卸载"}
+                </button>
+                <button
+                  type="button"
+                  className="button button--solid"
+                  onClick={() => void handleAction("update")}
+                  disabled={busyAction !== null || !riskAccepted}
+                >
+                  {busyAction === "update" ? "提交中…" : "更新（需要重新认证）"}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="button button--solid"
+                onClick={() => void handleAction("install")}
+                disabled={!selected || busyAction !== null || !riskAccepted}
+              >
+                {busyAction === "install" ? "提交中…" : "安装（需要重新认证）"}
+              </button>
+            )}
           </>
         }
       >
@@ -438,9 +510,18 @@ export function StorePage({ appId }: StorePageProps) {
               </div>
             ) : null}
 
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={riskAccepted}
+                onChange={(event) => setRiskAccepted(event.target.checked)}
+              />
+              <span>已阅读风险预检与最终 Compose（安装/更新前必须确认）</span>
+            </label>
+
             <p className="muted">
-              安装前会展示变量展开后的 Compose、宿主机挂载与风险项；卸载默认只删除容器和 ovoNAS 管理配置，
-              持久化数据单独保留。
+              安装只接受本地 Catalog 中的安全 Compose 子集：禁止特权、host 网络、宿主目录挂载与仓库脚本；
+              卸载默认只删除容器和 ovoNAS 管理配置，命名卷中的持久化数据保留。
             </p>
 
             {selected.updated_at ? (

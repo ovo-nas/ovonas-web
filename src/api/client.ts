@@ -1007,6 +1007,14 @@ export function installApp(id: string, payload: AppInstallRequest = {}): Promise
   });
 }
 
+export function updateApp(id: string): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.appUpdate(id), { method: "POST" });
+}
+
+export function uninstallApp(id: string): Promise<TaskReference> {
+  return request<TaskReference>(ENDPOINTS.appUninstall(id), { method: "POST" });
+}
+
 /* ------------------------------------------------------------------ *
  * 用户与用户组
  * ------------------------------------------------------------------ */

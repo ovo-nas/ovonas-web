@@ -65,3 +65,25 @@ export function wipePlan(stableId: string, level: string): Record<string, string
 export function partitionPlan(stableId: string): Record<string, string> {
   return { kind: "partition_disk", device: stableId };
 }
+
+export function appDeployPlan(
+  action: "install" | "update",
+  appId: string,
+  version: string | null | undefined,
+  repository: string | null | undefined,
+  commit: string | null | undefined,
+  composeSha256: string,
+): Record<string, string> {
+  return {
+    action,
+    app_id: appId,
+    version: version ?? "",
+    repository: repository ?? "",
+    commit: commit ?? "",
+    compose_sha256: composeSha256,
+  };
+}
+
+export function appUninstallPlan(appId: string, project: string): Record<string, string> {
+  return { action: "uninstall", app_id: appId, project };
+}

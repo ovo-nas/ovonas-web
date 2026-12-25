@@ -522,6 +522,10 @@ export interface CatalogApp {
   repository?: string | null;
   commit?: string | null;
   updated_at?: string | null;
+  /** 商店安装使用的固定 Compose 项目名。 */
+  project?: string | null;
+  /** 当前 catalog 中 compose.yaml 的 SHA-256（部署摘要绑定）。 */
+  compose_sha256?: string | null;
 }
 
 /** `GET /api/v1/apps/{id}` 的扩展详情。 */
@@ -928,6 +932,8 @@ export const ENDPOINTS = {
   apps: "/apps",
   app: (id: string) => `/apps/${enc(id)}`,
   appInstall: (id: string) => `/apps/${enc(id)}/install`,
+  appUpdate: (id: string) => `/apps/${enc(id)}/update`,
+  appUninstall: (id: string) => `/apps/${enc(id)}/uninstall`,
 
   /* 文件共享 */
   shares: "/shares",
