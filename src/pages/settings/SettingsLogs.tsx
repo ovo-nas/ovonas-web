@@ -198,6 +198,7 @@ export function SettingsLogs() {
 
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveDraft, setArchiveDraft] = useState<ArchiveSettings>(DEFAULT_ARCHIVE_SETTINGS);
+  const [archiveTouched, setArchiveTouched] = useState(false);
   const [savingArchive, setSavingArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
@@ -230,7 +231,19 @@ export function SettingsLogs() {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
+  useEffect(() => {
+    if (archiveOpen && !archiveTouched && archivePolicyQuery.data) {
+      setArchiveDraft(archiveDraftFromPolicy(archivePolicyQuery.data));
+    }
+  }, [archiveOpen, archiveTouched, archivePolicyQuery.data]);
+
+  const editArchiveDraft = (updater: (current: ArchiveSettings) => ArchiveSettings) => {
+    setArchiveTouched(true);
+    setArchiveDraft(updater);
+  };
+
   const openArchive = () => {
+    setArchiveTouched(false);
     setArchiveDraft(archiveDraftFromPolicy(archivePolicyQuery.data));
     setArchiveOpen(true);
     void archivePolicyQuery.refetch();
@@ -238,6 +251,14 @@ export function SettingsLogs() {
 
   const saveArchive = async () => {
     if (savingArchive) return;
+    if (archivePolicyQuery.isError || !archivePolicyQuery.data) {
+      setNotice({
+        tone: "error",
+        title: "无法保存归档设置",
+        message: "服务端归档策略尚未成功读取，请先刷新或检查 Core 服务。",
+      });
+      return;
+    }
     if (archiveDraft.enabled && !archiveDraft.bySize && !archiveDraft.byAge) {
       setNotice({
         tone: "error",
@@ -622,7 +643,12 @@ export function SettingsLogs() {
               type="button"
               className="button button--solid"
               onClick={() => void saveArchive()}
-              disabled={savingArchive || archiving}
+              disabled={
+                savingArchive ||
+                archiving ||
+                archivePolicyQuery.isError ||
+                !archivePolicyQuery.data
+              }
             >
               {savingArchive ? "保存中…" : "保存"}
             </button>
@@ -644,7 +670,7 @@ export function SettingsLogs() {
               type="checkbox"
               checked={archiveDraft.enabled}
               onChange={(event) =>
-                setArchiveDraft((current) => ({
+                editArchiveDraft((current) => ({
                   ...current,
                   enabled: event.target.checked,
                 }))
@@ -661,7 +687,7 @@ export function SettingsLogs() {
                 checked={archiveDraft.bySize}
                 disabled={!archiveDraft.enabled}
                 onChange={(event) =>
-                  setArchiveDraft((current) => ({
+                  editArchiveDraft((current) => ({
                     ...current,
                     bySize: event.target.checked,
                   }))
@@ -680,7 +706,7 @@ export function SettingsLogs() {
                 { value: "1024", label: "1 GB" },
               ]}
               onChange={(next) =>
-                setArchiveDraft((current) => ({
+                editArchiveDraft((current) => ({
                   ...current,
                   sizeThresholdMb: Number(next),
                 }))
@@ -693,7 +719,7 @@ export function SettingsLogs() {
                 checked={archiveDraft.byAge}
                 disabled={!archiveDraft.enabled}
                 onChange={(event) =>
-                  setArchiveDraft((current) => ({
+                  editArchiveDraft((current) => ({
                     ...current,
                     byAge: event.target.checked,
                   }))
@@ -711,7 +737,7 @@ export function SettingsLogs() {
                 { value: "365", label: "1 年前" },
               ]}
               onChange={(next) =>
-                setArchiveDraft((current) => ({
+                editArchiveDraft((current) => ({
                   ...current,
                   ageThresholdDays: Number(next),
                 }))
@@ -732,7 +758,7 @@ export function SettingsLogs() {
                 { value: "30", label: "保留最近 30 份" },
               ]}
               onChange={(next) =>
-                setArchiveDraft((current) => ({
+                editArchiveDraft((current) => ({
                   ...current,
                   keepArchives: Number(next),
                 }))
