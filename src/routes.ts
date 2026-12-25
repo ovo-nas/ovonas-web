@@ -47,7 +47,7 @@ export const PAGE_TITLES: Record<PageKey, string> = {
   settings: "设置",
 };
 
-export type SettingsSection = "about" | "logs" | "users" | "storage";
+export type SettingsSection = "about" | "system" | "logs" | "users" | "storage";
 
 export type ContainerTab =
   | "overview"
@@ -179,6 +179,7 @@ export function parseRoute(hash: string): AppRoute {
     case "settings": {
       const sub = segments[1] ?? "about";
       if (sub === "about") return settingsRoute("about");
+      if (sub === "system") return settingsRoute("system");
       if (sub === "logs") return settingsRoute("logs");
       if (sub === "users") return settingsRoute("users");
       if (sub === "storage") {

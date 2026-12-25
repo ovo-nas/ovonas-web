@@ -55,6 +55,7 @@ function renderPage(route: AppRoute, user: SessionUser) {
           poolId={route.poolId}
           taskId={route.taskId}
           storageNew={route.storageNew}
+          user={user}
         />
       );
     default:

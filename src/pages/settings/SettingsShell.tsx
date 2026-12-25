@@ -14,6 +14,7 @@ const GROUPS: { label: string; entries: SettingsEntry[] }[] = [
     label: "系统",
     entries: [
       { key: "about", label: "关于", icon: "info" },
+      { key: "system", label: "系统", icon: "server" },
       { key: "logs", label: "日志", icon: "layers" },
     ],
   },

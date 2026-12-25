@@ -72,6 +72,10 @@ import {
   type AuditArchiveList,
   type AuditArchivePolicyData,
   type AuditArchivePolicyUpdate,
+  type NetworkInfo,
+  type ServiceStatusList,
+  type SettingsView,
+  type UpdateSettingsRequest,
 } from "./endpoints";
 import { describeProblem } from "./messages";
 import type {
@@ -1193,6 +1197,29 @@ export function runAuditArchive(payload: {
     method: "POST",
     body: payload,
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * 系统设置 / 网络 / 服务
+ * ------------------------------------------------------------------ */
+
+export function getSettings(signal?: AbortSignal): Promise<SettingsView> {
+  return request<SettingsView>(ENDPOINTS.settings, { signal });
+}
+
+export function updateSettings(payload: UpdateSettingsRequest): Promise<SettingsView> {
+  return request<SettingsView>(ENDPOINTS.settings, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function getNetworkInfo(signal?: AbortSignal): Promise<NetworkInfo> {
+  return request<NetworkInfo>(ENDPOINTS.network, { signal });
+}
+
+export function getServices(signal?: AbortSignal): Promise<ServiceStatusList> {
+  return request<ServiceStatusList>(ENDPOINTS.services, { signal });
 }
 
 /** 暴露给界面的列表响应形状（仅类型用途）。 */

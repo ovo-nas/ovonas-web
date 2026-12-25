@@ -651,6 +651,76 @@ export interface AuditArchiveList {
 }
 
 /* ------------------------------------------------------------------ *
+ * 系统设置 / 网络 / 服务
+ * ------------------------------------------------------------------ */
+
+export interface SettingsAuthView {
+  session_absolute_hours: number;
+  session_idle_minutes: number;
+  login_max_failures: number;
+  lockout_minutes: number;
+  pam_service: string;
+}
+
+export interface SettingsStorageView {
+  pool_root: string;
+  strict_pool_root: boolean;
+}
+
+export interface SettingsView {
+  bind: string;
+  http_bind?: string | null;
+  hostname: string;
+  storage: SettingsStorageView;
+  auth: SettingsAuthView;
+  version: string;
+  restart_required: boolean;
+}
+
+export interface UpdateSettingsRequest {
+  hostname?: string;
+  session_idle_minutes?: number;
+  storage?: { strict_pool_root?: boolean };
+}
+
+export interface NetworkInterfaceAddress {
+  address: string;
+  prefix_len: number;
+  family: string;
+}
+
+export interface NetworkInterface {
+  name: string;
+  mac?: string | null;
+  up: boolean;
+  loopback: boolean;
+  addresses: NetworkInterfaceAddress[];
+}
+
+export interface NetworkInfo {
+  hostname: string;
+  interfaces: NetworkInterface[];
+  default_gateway?: string | null;
+  gateway_interface?: string | null;
+  dns_servers: string[];
+  search_domains: string[];
+}
+
+export interface ServiceStatusItem {
+  unit: string;
+  description?: string | null;
+  load_state: string;
+  active_state: string;
+  sub_state?: string | null;
+  unit_file_state?: string | null;
+  present: boolean;
+}
+
+export interface ServiceStatusList {
+  services: ServiceStatusItem[];
+}
+
+/* ------------------------------------------------------------------ *
  * 依赖检查与审计（§10 / §13）
  * ------------------------------------------------------------------ */
 
@@ -928,6 +998,11 @@ export const ENDPOINTS = {
   appInstall: (id: string) => `/apps/${enc(id)}/install`,
   appUpdate: (id: string) => `/apps/${enc(id)}/update`,
   appUninstall: (id: string) => `/apps/${enc(id)}/uninstall`,
+
+  /* 系统设置 / 网络 / 服务 */
+  settings: "/settings",
+  network: "/network",
+  services: "/services",
 
   /* 文件共享 */
   shares: "/shares",
