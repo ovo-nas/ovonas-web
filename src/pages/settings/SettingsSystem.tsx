@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
-  getNetworkInfo,
   getServices,
   getSettings,
   isEndpointMissing,
@@ -20,16 +19,10 @@ import {
 } from "../../components/PageState";
 import { StatusBadge } from "../../components/StatusBadge";
 import type { SessionUser } from "../../api/types";
+import { NetworkConfigCard } from "./NetworkConfigCard";
 
 interface SettingsSystemProps {
   user: SessionUser;
-}
-
-function interfaceSummary(addresses: { address: string; prefix_len: number }[]): string {
-  if (addresses.length === 0) return "未配置地址";
-  return addresses
-    .map((item) => `${item.address}/${item.prefix_len}`)
-    .join(" · ");
 }
 
 export function SettingsSystem({ user }: SettingsSystemProps) {
@@ -43,11 +36,6 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
   const settingsQuery = useQuery({
     queryKey: ["settings"],
     queryFn: ({ signal }) => getSettings(signal),
-    retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
-  });
-  const networkQuery = useQuery({
-    queryKey: ["system", "network"],
-    queryFn: ({ signal }) => getNetworkInfo(signal),
     retry: (failureCount, error) => !isEndpointMissing(error) && failureCount < 1,
   });
   const servicesQuery = useQuery({
@@ -65,7 +53,6 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
 
   const refreshAll = () => {
     void settingsQuery.refetch();
-    void networkQuery.refetch();
     void servicesQuery.refetch();
   };
 
@@ -121,7 +108,6 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
   };
 
   const settings = settingsQuery.data;
-  const network = networkQuery.data;
   const services = servicesQuery.data?.services ?? [];
 
   return (
@@ -135,16 +121,10 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
             type="button"
             className="button button--outline"
             onClick={refreshAll}
-            disabled={
-              settingsQuery.isFetching ||
-              networkQuery.isFetching ||
-              servicesQuery.isFetching
-            }
+            disabled={settingsQuery.isFetching || servicesQuery.isFetching}
           >
             <Icon name="refresh" size={16} />
-            {settingsQuery.isFetching || networkQuery.isFetching || servicesQuery.isFetching
-              ? "刷新中…"
-              : "刷新"}
+            {settingsQuery.isFetching || servicesQuery.isFetching ? "刷新中…" : "刷新"}
           </button>
         </div>
       </div>
@@ -157,9 +137,7 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
             <h2 className="card__title">基础设置</h2>
             <p className="card__hint">写回 config.toml；部分项需要重启 Core/Helper 后生效。</p>
           </div>
-          {settings ? (
-            <span className="tag">{settings.bind}</span>
-          ) : null}
+          {settings ? <span className="tag">{settings.bind}</span> : null}
         </div>
 
         {settingsQuery.isPending ? (
@@ -257,156 +235,78 @@ export function SettingsSystem({ user }: SettingsSystemProps) {
         ) : null}
       </section>
 
-      <div className="grid-2">
-        <section className="card">
-          <div className="card__head">
-            <div>
-              <h2 className="card__title">网络接口</h2>
-              <p className="card__hint">只读探测，不修改宿主机网络配置。</p>
-            </div>
-            <button
-              type="button"
-              className="icon-button icon-button--sm"
-              onClick={() => void networkQuery.refetch()}
-              title="刷新网络信息"
-            >
-              <Icon name="refresh" size={15} />
-            </button>
-          </div>
-          {networkQuery.isPending ? (
-            <TableSkeleton rows={3} columns={2} label="正在读取网络信息…" />
-          ) : networkQuery.isError ? (
-            <ErrorPanel
-              error={networkQuery.error}
-              title="无法读取网络信息"
-              onRetry={() => void networkQuery.refetch()}
-            />
-          ) : network && network.interfaces.length > 0 ? (
-            <div className="stack">
-              <dl className="kv">
-                <div>
-                  <dt>主机名</dt>
-                  <dd>{network.hostname}</dd>
-                </div>
-                <div>
-                  <dt>默认网关</dt>
-                  <dd className="mono">
-                    {network.default_gateway ?? "—"}
-                    {network.gateway_interface ? `（${network.gateway_interface}）` : ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt>DNS</dt>
-                  <dd className="mono">
-                    {network.dns_servers.length > 0 ? network.dns_servers.join(", ") : "—"}
-                  </dd>
-                </div>
-              </dl>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th>接口</th>
-                      <th>状态</th>
-                      <th>地址</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {network.interfaces.map((iface) => (
-                      <tr key={iface.name}>
-                        <td>
-                          <div className="cell-main mono">{iface.name}</div>
-                          {iface.mac ? <div className="cell-sub mono">{iface.mac}</div> : null}
-                        </td>
-                        <td>
-                          <StatusBadge tone={iface.up ? "ok" : "neutral"}>
-                            {iface.up ? "UP" : "DOWN"}
-                          </StatusBadge>
-                          {iface.loopback ? <span className="tag">loopback</span> : null}
-                        </td>
-                        <td className="mono cell-wrap">{interfaceSummary(iface.addresses)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            <EmptyPanel icon="network" title="没有网络接口信息" />
-          )}
-        </section>
+      <NetworkConfigCard canEdit={canEdit} />
 
-        <section className="card">
-          <div className="card__head">
-            <div>
-              <h2 className="card__title">系统服务</h2>
-              <p className="card__hint">白名单 systemd 单元状态（只读）。</p>
-            </div>
-            <button
-              type="button"
-              className="icon-button icon-button--sm"
-              onClick={() => void servicesQuery.refetch()}
-              title="刷新服务状态"
-            >
-              <Icon name="refresh" size={15} />
-            </button>
+      <section className="card">
+        <div className="card__head">
+          <div>
+            <h2 className="card__title">系统服务</h2>
+            <p className="card__hint">白名单 systemd 单元状态（只读）。</p>
           </div>
-          {servicesQuery.isPending ? (
-            <TableSkeleton rows={4} columns={3} label="正在读取服务状态…" />
-          ) : servicesQuery.isError ? (
-            <ErrorPanel
-              error={servicesQuery.error}
-              title="无法读取服务状态"
-              onRetry={() => void servicesQuery.refetch()}
-            />
-          ) : services.length === 0 ? (
-            <EmptyPanel icon="server" title="没有服务状态数据" />
-          ) : (
-            <div className="table-wrap">
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>单元</th>
-                    <th>状态</th>
-                    <th>开机</th>
+          <button
+            type="button"
+            className="icon-button icon-button--sm"
+            onClick={() => void servicesQuery.refetch()}
+            title="刷新服务状态"
+          >
+            <Icon name="refresh" size={15} />
+          </button>
+        </div>
+        {servicesQuery.isPending ? (
+          <TableSkeleton rows={4} columns={3} label="正在读取服务状态…" />
+        ) : servicesQuery.isError ? (
+          <ErrorPanel
+            error={servicesQuery.error}
+            title="无法读取服务状态"
+            onRetry={() => void servicesQuery.refetch()}
+          />
+        ) : services.length === 0 ? (
+          <EmptyPanel icon="server" title="没有服务状态数据" />
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>单元</th>
+                  <th>状态</th>
+                  <th>开机</th>
+                </tr>
+              </thead>
+              <tbody>
+                {services.map((service) => (
+                  <tr key={service.unit}>
+                    <td>
+                      <div className="cell-main mono">{service.unit}</div>
+                      {service.description ? (
+                        <div className="cell-sub">{service.description}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <StatusBadge
+                        tone={
+                          !service.present
+                            ? "neutral"
+                            : service.active_state === "active"
+                              ? "ok"
+                              : service.active_state === "failed"
+                                ? "error"
+                                : "warn"
+                        }
+                      >
+                        {service.present ? service.active_state : "未安装"}
+                      </StatusBadge>
+                      {service.sub_state ? (
+                        <div className="cell-sub">{service.sub_state}</div>
+                      ) : null}
+                    </td>
+                    <td className="mono">{service.unit_file_state ?? "—"}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {services.map((service) => (
-                    <tr key={service.unit}>
-                      <td>
-                        <div className="cell-main mono">{service.unit}</div>
-                        {service.description ? (
-                          <div className="cell-sub">{service.description}</div>
-                        ) : null}
-                      </td>
-                      <td>
-                        <StatusBadge
-                          tone={
-                            !service.present
-                              ? "neutral"
-                              : service.active_state === "active"
-                                ? "ok"
-                                : service.active_state === "failed"
-                                  ? "error"
-                                  : "warn"
-                          }
-                        >
-                          {service.present ? service.active_state : "未安装"}
-                        </StatusBadge>
-                        {service.sub_state ? (
-                          <div className="cell-sub">{service.sub_state}</div>
-                        ) : null}
-                      </td>
-                      <td className="mono">{service.unit_file_state ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

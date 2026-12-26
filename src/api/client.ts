@@ -59,6 +59,7 @@ import {
   type SetupAdminRequest,
   type SetupStatus,
   type Share,
+  type ShareList,
   type UpdateShareRequest,
   type UpdateUserRequest,
   type RuntimeStatus,
@@ -72,7 +73,11 @@ import {
   type AuditArchiveList,
   type AuditArchivePolicyData,
   type AuditArchivePolicyUpdate,
+  type NetworkConfig,
+  type NetworkConfigureResult,
+  type NetworkConfirmResult,
   type NetworkInfo,
+  type NetworkRollbackResult,
   type ServiceStatusList,
   type SettingsView,
   type UpdateSettingsRequest,
@@ -431,9 +436,12 @@ export async function reauth(payload: ReauthRequest): Promise<ReauthResponse> {
  * 文件共享
  * ------------------------------------------------------------------ */
 
-export async function listShares(signal?: AbortSignal): Promise<Share[]> {
-  const result = await request<unknown>(ENDPOINTS.shares, { signal });
-  return itemsFrom<Share>(result, ["items", "shares"]);
+export async function listShares(signal?: AbortSignal): Promise<ShareList> {
+  const result = await request<ShareList>(ENDPOINTS.shares, { signal });
+  return {
+    items: Array.isArray(result.items) ? result.items : [],
+    services: Array.isArray(result.services) ? result.services : [],
+  };
 }
 
 export function createShare(payload: CreateShareRequest): Promise<Share> {
@@ -1216,6 +1224,27 @@ export function updateSettings(payload: UpdateSettingsRequest): Promise<Settings
 
 export function getNetworkInfo(signal?: AbortSignal): Promise<NetworkInfo> {
   return request<NetworkInfo>(ENDPOINTS.network, { signal });
+}
+
+export function configureNetwork(config: NetworkConfig): Promise<NetworkConfigureResult> {
+  return request<NetworkConfigureResult>(ENDPOINTS.networkConfig, {
+    method: "PUT",
+    body: config,
+  });
+}
+
+export function confirmNetwork(changeId: string): Promise<NetworkConfirmResult> {
+  return request<NetworkConfirmResult>(ENDPOINTS.networkConfirm, {
+    method: "POST",
+    body: { change_id: changeId },
+  });
+}
+
+export function rollbackNetwork(changeId?: string): Promise<NetworkRollbackResult> {
+  return request<NetworkRollbackResult>(ENDPOINTS.networkRollback, {
+    method: "POST",
+    body: changeId ? { change_id: changeId } : {},
+  });
 }
 
 export function getServices(signal?: AbortSignal): Promise<ServiceStatusList> {

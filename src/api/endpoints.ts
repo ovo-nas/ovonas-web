@@ -695,6 +695,68 @@ export interface NetworkInterface {
   up: boolean;
   loopback: boolean;
   addresses: NetworkInterfaceAddress[];
+  mtu?: number | null;
+  speed_mbps?: number | null;
+  duplex?: string | null;
+  oper_state: string;
+  carrier?: boolean | null;
+}
+
+export interface NetworkGateway {
+  interface: string;
+  family: "ipv4" | "ipv6" | string;
+  gateway: string;
+  metric: number;
+}
+
+export interface NetworkInterfaceConfig {
+  name: string;
+  mtu: number;
+  ipv4_mode: "dhcp" | "static" | "disabled" | string;
+  ipv4_addresses: string[];
+  ipv6_mode: "dhcp" | "static" | "disabled" | string;
+  ipv6_addresses: string[];
+}
+
+export interface NetworkDnsConfig {
+  mode: "auto" | "manual" | string;
+  servers: string[];
+  search_domains: string[];
+  encryption: "none" | "dot" | "doh" | string;
+  tls_hostname: string;
+  doh_provider: string;
+}
+
+export interface NetworkConfig {
+  interfaces: NetworkInterfaceConfig[];
+  gateways: NetworkGateway[];
+  dns: NetworkDnsConfig;
+  performance_mode: "balanced" | "throughput" | "low_latency" | string;
+}
+
+export interface NetworkPendingChange {
+  change_id: string;
+  created_at: string;
+  expires_at: string;
+  config: NetworkConfig;
+}
+
+export interface NetworkConfigureResult {
+  change_id: string;
+  created_at: string;
+  expires_at: string;
+  config: NetworkConfig;
+  changed_interfaces: string[];
+}
+
+export interface NetworkConfirmResult {
+  change_id: string;
+  confirmed: boolean;
+}
+
+export interface NetworkRollbackResult {
+  change_id?: string | null;
+  rolled_back: boolean;
 }
 
 export interface NetworkInfo {
@@ -704,6 +766,12 @@ export interface NetworkInfo {
   gateway_interface?: string | null;
   dns_servers: string[];
   search_domains: string[];
+  gateways: NetworkGateway[];
+  dns_over_tls: boolean;
+  dns_encryption: string;
+  performance_mode: string;
+  config: NetworkConfig;
+  pending_change?: NetworkPendingChange | null;
 }
 
 export interface ServiceStatusItem {
@@ -837,16 +905,29 @@ export interface Share {
   name: string;
   protocol: ShareProtocol;
   pool_id: string;
+  /** 仅 NFS 使用；SMB / WebDAV / FTP 恒为空（池根入口 + 系统权限隔离）。 */
   path: string;
   read_only: boolean;
-  guest_ok: boolean;
   enabled: boolean;
   comment?: string;
-  allowed_users: number[];
-  allowed_groups: number[];
   nfs_clients: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ShareService {
+  protocol: ShareProtocol;
+  enabled: boolean;
+  scheme: string;
+  bind?: string | null;
+  endpoint?: string | null;
+  tls: boolean;
+  detail?: string | null;
+}
+
+export interface ShareList {
+  items: Share[];
+  services: ShareService[];
 }
 
 export interface CreateShareRequest {
@@ -855,11 +936,8 @@ export interface CreateShareRequest {
   pool_id: string;
   path?: string;
   read_only?: boolean;
-  guest_ok?: boolean;
   enabled?: boolean;
   comment?: string;
-  allowed_users?: number[];
-  allowed_groups?: number[];
   nfs_clients?: string;
 }
 
@@ -867,11 +945,8 @@ export interface UpdateShareRequest {
   name?: string;
   path?: string;
   read_only?: boolean;
-  guest_ok?: boolean;
   enabled?: boolean;
   comment?: string;
-  allowed_users?: number[];
-  allowed_groups?: number[];
   nfs_clients?: string;
 }
 
@@ -1002,6 +1077,9 @@ export const ENDPOINTS = {
   /* 系统设置 / 网络 / 服务 */
   settings: "/settings",
   network: "/network",
+  networkConfig: "/network/config",
+  networkConfirm: "/network/confirm",
+  networkRollback: "/network/rollback",
   services: "/services",
 
   /* 文件共享 */
